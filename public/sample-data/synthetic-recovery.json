@@ -1,0 +1,15 @@
+{
+  "total_analyzed": 500,
+  "underwater_identified": 217,
+  "total_recoverable_amount": 8300.27,
+  "total_recovered_amount": 3842.15,
+  "appeals_pending": 68,
+  "appeals_approved": 104,
+  "recovery_by_pbm": {
+    "OptumRx": { "recoverable": 1969.50, "recovered": 1024.30 },
+    "Humana": { "recoverable": 1935.70, "recovered": 891.40 },
+    "Express Scripts": { "recoverable": 1940.04, "recovered": 842.15 },
+    "CVS Caremark": { "recoverable": 1542.55, "recovered": 688.30 },
+    "Prime Therapeutics": { "recoverable": 912.48, "recovered": 396.00 }
+  }
+}

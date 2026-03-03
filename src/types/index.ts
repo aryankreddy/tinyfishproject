@@ -1,0 +1,196 @@
+// =============================================================================
+// RxRecoup — Type Definitions (Single Source of Truth)
+// =============================================================================
+
+// --- Union Types (never use raw strings for these) ---
+
+export type PBMName =
+  | 'OptumRx'
+  | 'Humana'
+  | 'Express Scripts'
+  | 'CVS Caremark'
+  | 'Prime Therapeutics';
+
+export type ClaimStatus =
+  | 'identified'
+  | 'appealing'
+  | 'submitted'
+  | 'approved'
+  | 'denied'
+  | 'expired';
+
+export type AppealStatus =
+  | 'draft'
+  | 'submitted'
+  | 'pending'
+  | 'approved'
+  | 'denied';
+
+export type SubmissionMethod = 'fax' | 'email' | 'portal';
+
+export type TemplateFormat = 'excel' | 'pdf' | 'online_form' | 'letter';
+
+export type PMSType = 'PioneerRx' | 'QS1' | 'BestRx' | 'other';
+
+export type DeadlineType = 'business_days' | 'calendar_days';
+
+// --- Core Entities ---
+
+export interface Pharmacy {
+  id: string;
+  name: string;
+  npi: string;
+  state: string;
+  contact_info: {
+    phone: string;
+    fax: string;
+    email: string;
+    address: string;
+  };
+  pms_type: PMSType;
+  created_at: string; // ISO 8601
+}
+
+export interface Claim {
+  id: string;
+  pharmacy_id: string;
+  ndc: string;
+  drug_name: string;
+  quantity: number;
+  fill_date: string; // ISO 8601
+  pbm_name: PBMName;
+  bin: string;
+  pcn: string;
+  group_number: string;
+  state: string;
+  mac_reimbursement: number; // dollars — what PBM paid
+  acquisition_cost: number;  // dollars — what pharmacy paid
+  underwater_amount: number; // dollars — acquisition_cost - mac_reimbursement (0 if not underwater)
+  appeal_eligible: boolean;
+  appeal_deadline: string;   // ISO 8601
+  status: ClaimStatus;
+}
+
+export interface Appeal {
+  id: string;
+  claim_id: string;
+  pharmacy_id: string;
+  pbm_name: PBMName;
+  submission_method: SubmissionMethod;
+  submission_channel_details: string; // fax number, email address, or portal URL
+  appeal_document_path: string | null;
+  invoice_document_path: string | null;
+  submitted_at: string | null;       // ISO 8601
+  status: AppealStatus;
+  recovery_amount: number | null;    // dollars, if approved
+  pbm_response_date: string | null;  // ISO 8601
+}
+
+export interface PBMRule {
+  id: string;
+  pbm_name: PBMName;
+  state: string | null; // null = default rule; specific state = override
+  submission_method: SubmissionMethod;
+  submission_target: string;         // fax number, email, or portal URL
+  required_fields: string[];
+  template_format: TemplateFormat;
+  deadline_days: number;
+  deadline_type: DeadlineType;
+  notes: string;
+}
+
+// --- CSV Parsing ---
+
+export interface ParseError {
+  row: number;
+  field: string;
+  message: string;
+  raw_value: string;
+}
+
+export interface ParseResult {
+  claims: Claim[];
+  errors: ParseError[];
+  summary: {
+    total_rows: number;
+    parsed_successfully: number;
+    error_count: number;
+    underwater_count: number;
+    total_underwater_amount: number;
+  };
+}
+
+// --- Data Store ---
+
+export interface ClaimsSummary {
+  total: number;
+  underwater_count: number;
+  total_recoverable: number;
+  avg_loss: number;
+}
+
+export interface ClaimsFilter {
+  pbm_name?: PBMName;
+  status?: ClaimStatus;
+  underwater_only?: boolean;
+  from_date?: string; // ISO 8601
+  to_date?: string;   // ISO 8601
+}
+
+export interface AppealsFilter {
+  pbm_name?: PBMName;
+  status?: AppealStatus;
+  pharmacy_id?: string;
+}
+
+// --- Recovery Metrics ---
+
+export interface PBMRecoveryMetrics {
+  recoverable: number;
+  recovered: number;
+}
+
+export interface RecoveryMetrics {
+  total_analyzed: number;
+  underwater_identified: number;
+  total_recoverable_amount: number;
+  total_recovered_amount: number;
+  appeals_pending: number;
+  appeals_approved: number;
+  recovery_by_pbm: Record<PBMName, PBMRecoveryMetrics>;
+}
+
+// --- TinyFish SSE Events ---
+
+export interface TinyFishStepEvent {
+  type: 'STEP';
+  step_number: number;
+  description: string;
+  timestamp: string; // ISO 8601
+}
+
+export interface TinyFishCompleteEvent {
+  type: 'COMPLETE';
+  result: unknown; // structured data extracted by the agent
+  total_steps: number;
+  timestamp: string; // ISO 8601
+}
+
+export interface TinyFishErrorEvent {
+  type: 'ERROR';
+  message: string;
+  step_number: number | null;
+  timestamp: string; // ISO 8601
+}
+
+export type TinyFishEvent =
+  | TinyFishStepEvent
+  | TinyFishCompleteEvent
+  | TinyFishErrorEvent;
+
+// --- API Response Shape ---
+
+export interface ApiResponse<T> {
+  data: T | null;
+  error: string | null;
+}
