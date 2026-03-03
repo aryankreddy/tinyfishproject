@@ -62,6 +62,7 @@ export interface Claim {
   bin: string;
   pcn: string;
   group_number: string;
+  member_id: string;
   state: string;
   mac_reimbursement: number; // dollars — what PBM paid
   acquisition_cost: number;  // dollars — what pharmacy paid
@@ -160,33 +161,61 @@ export interface RecoveryMetrics {
   recovery_by_pbm: Record<PBMName, PBMRecoveryMetrics>;
 }
 
-// --- TinyFish SSE Events ---
+// --- TinyFish SSE Events (matches docs.tinyfish.ai API spec) ---
 
-export interface TinyFishStepEvent {
-  type: 'STEP';
-  step_number: number;
-  description: string;
+export interface TinyFishStartedEvent {
+  type: 'STARTED';
+  runId: string;
+  timestamp: string; // ISO 8601
+}
+
+export interface TinyFishStreamingUrlEvent {
+  type: 'STREAMING_URL';
+  runId: string;
+  streamingUrl: string;
+  timestamp: string; // ISO 8601
+}
+
+export interface TinyFishProgressEvent {
+  type: 'PROGRESS';
+  runId: string;
+  purpose: string;
   timestamp: string; // ISO 8601
 }
 
 export interface TinyFishCompleteEvent {
   type: 'COMPLETE';
-  result: unknown; // structured data extracted by the agent
-  total_steps: number;
+  runId: string;
+  status: 'COMPLETED' | 'FAILED' | 'CANCELLED';
+  error?: string;
+  help_url?: string;
+  help_message?: string;
+  resultJson: unknown | null;
   timestamp: string; // ISO 8601
 }
 
-export interface TinyFishErrorEvent {
-  type: 'ERROR';
-  message: string;
-  step_number: number | null;
+export interface TinyFishHeartbeatEvent {
+  type: 'HEARTBEAT';
   timestamp: string; // ISO 8601
 }
 
 export type TinyFishEvent =
-  | TinyFishStepEvent
+  | TinyFishStartedEvent
+  | TinyFishStreamingUrlEvent
+  | TinyFishProgressEvent
   | TinyFishCompleteEvent
-  | TinyFishErrorEvent;
+  | TinyFishHeartbeatEvent;
+
+// TinyFish API error response shape
+export interface TinyFishApiError {
+  error: {
+    code: 'MISSING_API_KEY' | 'INVALID_API_KEY' | 'INVALID_INPUT'
+      | 'RATE_LIMIT_EXCEEDED' | 'INTERNAL_ERROR' | 'UNAUTHORIZED'
+      | 'FORBIDDEN' | 'NOT_FOUND';
+    message: string;
+    details: unknown | null;
+  };
+}
 
 // --- API Response Shape ---
 

@@ -240,6 +240,7 @@ export function parseClaimsCSV(
     const bin = getValue('bin');
     const pcn = getValue('pcn');
     const groupNumber = getValue('group_number');
+    const memberId = getValue('member_id');
 
     // Calculate underwater amount and deadline
     const underwaterAmount = Math.max(0, Math.round((acquisitionCost - macReimbursement) * 100) / 100);
@@ -257,6 +258,7 @@ export function parseClaimsCSV(
       bin,
       pcn,
       group_number: groupNumber,
+      member_id: memberId,
       state,
       mac_reimbursement: macReimbursement,
       acquisition_cost: acquisitionCost,

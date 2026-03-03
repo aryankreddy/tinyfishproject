@@ -325,6 +325,7 @@ class DataStore {
         bin,
         pcn,
         group_number: groupNumber,
+        member_id: memberId,
         state,
         mac_reimbursement: macReimbursement,
         acquisition_cost: acquisitionCost,
