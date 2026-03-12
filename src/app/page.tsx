@@ -12,33 +12,47 @@ export default function Home() {
           Identify underpaid claims · Generate appeal documents · Recover lost revenue
         </p>
 
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 mb-12">
+        <div className="grid grid-cols-3 gap-4 mb-12">
           <Link
             href="/upload"
             className="flex flex-col items-center gap-2 rounded-lg border border-gray-200 bg-white p-5 shadow-sm hover:border-blue-300 hover:shadow-md transition-all"
           >
-            <span className="text-2xl">📂</span>
+            <span className="text-2xl">&#128194;</span>
             <span className="text-sm font-medium text-gray-700">Upload Claims</span>
           </Link>
           <Link
             href="/dashboard"
             className="flex flex-col items-center gap-2 rounded-lg border border-gray-200 bg-white p-5 shadow-sm hover:border-blue-300 hover:shadow-md transition-all"
           >
-            <span className="text-2xl">📊</span>
+            <span className="text-2xl">&#128202;</span>
             <span className="text-sm font-medium text-gray-700">Dashboard</span>
           </Link>
           <Link
             href="/appeals"
             className="flex flex-col items-center gap-2 rounded-lg border border-gray-200 bg-white p-5 shadow-sm hover:border-blue-300 hover:shadow-md transition-all"
           >
-            <span className="text-2xl">📄</span>
+            <span className="text-2xl">&#128196;</span>
             <span className="text-sm font-medium text-gray-700">Appeals</span>
+          </Link>
+          <Link
+            href="/recovery"
+            className="flex flex-col items-center gap-2 rounded-lg border border-gray-200 bg-white p-5 shadow-sm hover:border-blue-300 hover:shadow-md transition-all"
+          >
+            <span className="text-2xl">&#128176;</span>
+            <span className="text-sm font-medium text-gray-700">Recovery</span>
+          </Link>
+          <Link
+            href="/portal-demo"
+            className="flex flex-col items-center gap-2 rounded-lg border border-gray-200 bg-white p-5 shadow-sm hover:border-blue-300 hover:shadow-md transition-all"
+          >
+            <span className="text-2xl">&#129302;</span>
+            <span className="text-sm font-medium text-gray-700">Portal Demo</span>
           </Link>
           <Link
             href="/demo"
             className="flex flex-col items-center gap-2 rounded-lg border border-blue-600 bg-blue-600 p-5 shadow-sm hover:bg-blue-700 transition-all"
           >
-            <span className="text-2xl">▶️</span>
+            <span className="text-2xl">&#9654;</span>
             <span className="text-sm font-medium text-white">Launch Demo</span>
           </Link>
         </div>

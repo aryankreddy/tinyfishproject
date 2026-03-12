@@ -280,7 +280,7 @@ class DataStore {
       }
 
       const [
-        rxNumber, ndc, drugName, quantityStr, fillDateStr,
+        _rxNumber, ndc, drugName, quantityStr, fillDateStr,
         pbmRaw, bin, pcn, groupNumber, memberId,
         state, paidAmountStr, acquisitionCostStr,
       ] = fields as [string, string, string, string, string, string, string, string, string, string, string, string, string];
