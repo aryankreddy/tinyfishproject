@@ -1,7 +1,10 @@
 'use client';
 
 import { useState, useMemo, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import SummaryCard from '@/components/SummaryCard';
+import AppealGenerator from '@/components/AppealGenerator';
+import DeadlineTracker from '@/components/DeadlineTracker';
 import { getDeadlineDaysRemaining } from '@/lib/pbm-rules';
 import type { Claim, PBMName, ClaimStatus, PBMRule } from '@/types';
 
@@ -37,6 +40,7 @@ function deadlineBadge(daysRemaining: number): string {
 }
 
 export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
+  const router = useRouter();
   const [sortField, setSortField] = useState<SortField>('appeal_deadline');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [filterPBM, setFilterPBM] = useState<PBMName | ''>('');
@@ -46,6 +50,7 @@ export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
   const [pbmRule, setPbmRule] = useState<PBMRule | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [panelLoading, setPanelLoading] = useState(false);
+  const [showAppealGenerator, setShowAppealGenerator] = useState(false);
 
   // Summary calculations
   const summary = useMemo(() => {
@@ -146,6 +151,9 @@ export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
 
   return (
     <div className="space-y-6">
+      {/* Deadline Tracker */}
+      <DeadlineTracker claims={claims} />
+
       {/* Summary Cards */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <SummaryCard
@@ -211,12 +219,23 @@ export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
           </label>
         </div>
 
-        <div className="ml-auto text-sm text-gray-500">
-          {filteredClaims.length} claim{filteredClaims.length !== 1 ? 's' : ''}
+        <div className="ml-auto flex items-center gap-3 text-sm text-gray-500">
+          <span>
+            {filteredClaims.length} claim{filteredClaims.length !== 1 ? 's' : ''}
+            {selectedIds.size > 0 && (
+              <span className="ml-2 font-medium text-blue-600">
+                ({selectedIds.size} selected)
+              </span>
+            )}
+          </span>
           {selectedIds.size > 0 && (
-            <span className="ml-2 font-medium text-blue-600">
-              ({selectedIds.size} selected)
-            </span>
+            <button
+              type="button"
+              onClick={() => setShowAppealGenerator(true)}
+              className="rounded-md bg-blue-600 px-4 py-1.5 text-sm font-medium text-white shadow-sm hover:bg-blue-700 transition-colors"
+            >
+              Generate Appeals ({selectedIds.size})
+            </button>
           )}
         </div>
       </div>
@@ -433,6 +452,20 @@ export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
           </div>
         )}
       </div>
+
+      {/* Appeal Generator Modal */}
+      {showAppealGenerator && (
+        <AppealGenerator
+          claims={claims}
+          selectedIds={selectedIds}
+          onClose={() => setShowAppealGenerator(false)}
+          onComplete={() => {
+            setShowAppealGenerator(false);
+            setSelectedIds(new Set());
+            router.push('/appeals');
+          }}
+        />
+      )}
     </div>
   );
 }
