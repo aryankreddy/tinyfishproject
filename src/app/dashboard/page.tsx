@@ -39,20 +39,6 @@ export default function DashboardPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <header className="border-b border-gray-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
-          <Link href="/" className="text-lg font-bold text-gray-900">
-            RxRecoup
-          </Link>
-          <nav className="flex items-center gap-6 text-sm">
-            <Link href="/upload" className="text-gray-500 hover:text-gray-700">Upload</Link>
-            <Link href="/dashboard" className="font-medium text-blue-600">Dashboard</Link>
-            <Link href="/appeals" className="text-gray-500 hover:text-gray-700">Appeals</Link>
-            <Link href="/portal-demo" className="text-gray-500 hover:text-gray-700">Portal Demo</Link>
-          </nav>
-        </div>
-      </header>
-
       <main className="mx-auto max-w-7xl px-6 py-8">
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-gray-900">Claims Dashboard</h1>
@@ -86,13 +72,21 @@ export default function DashboardPage() {
             <svg className="mx-auto mb-4 h-12 w-12 text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m6.75 12H9.75m0 0l2.25 2.25M9.75 15l2.25-2.25M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
-            <p className="text-sm text-gray-500 mb-4">No claims loaded yet. Upload a CSV to get started.</p>
-            <Link
-              href="/upload"
-              className="inline-flex items-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-blue-700 transition-colors"
-            >
-              Upload Claims CSV
-            </Link>
+            <p className="text-sm text-gray-500 mb-4">No claims loaded yet. Launch the demo or upload a CSV to get started.</p>
+            <div className="flex items-center justify-center gap-3">
+              <Link
+                href="/demo"
+                className="inline-flex items-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-blue-700 transition-colors"
+              >
+                Launch Demo
+              </Link>
+              <Link
+                href="/upload"
+                className="inline-flex items-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 transition-colors"
+              >
+                Upload CSV
+              </Link>
+            </div>
           </div>
         )}
 

@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import type { Appeal, PBMName } from '@/types';
 
+
 type LoadState = 'loading' | 'loaded' | 'empty' | 'error';
 
 interface SubmitModalState {
@@ -105,18 +106,6 @@ export default function AppealsPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <header className="border-b border-gray-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
-          <Link href="/" className="text-lg font-bold text-gray-900">RxRecoup</Link>
-          <nav className="flex items-center gap-6 text-sm">
-            <Link href="/upload" className="text-gray-500 hover:text-gray-700">Upload</Link>
-            <Link href="/dashboard" className="text-gray-500 hover:text-gray-700">Dashboard</Link>
-            <Link href="/appeals" className="font-medium text-blue-600">Appeals</Link>
-            <Link href="/portal-demo" className="text-gray-500 hover:text-gray-700">Portal Demo</Link>
-          </nav>
-        </div>
-      </header>
-
       <main className="mx-auto max-w-7xl px-6 py-8">
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-gray-900">Appeals</h1>
