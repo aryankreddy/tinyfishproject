@@ -34,6 +34,7 @@ export interface Claim {
   plan: Plan;
   bin: string;
   pcn: string;
+  medicare?: true; // the plan is run under Medicare, where state appeal laws may not apply
   paid: number; // dollars the pharmacy received, the patient's share included when the export lists it
   patient?: number; // the patient's share of `paid`
   cost: number; // dollars the pharmacy paid for the drug

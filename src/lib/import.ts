@@ -89,6 +89,11 @@ export function guessPlan(name: string): Plan | null {
   return PLAN_WORDS.find(([pattern]) => pattern.test(name))?.[1] ?? null;
 }
 
+/** "HUMANA PART D" and the like, or a processor code that starts with MEDD. */
+export function isMedicare(name: string, pcn: string): boolean {
+  return /medicare|\bpart\s*d\b|\bpdp\b|\bmapd\b/i.test(name) || /^medd/i.test(pcn);
+}
+
 /** Every plan name in the file with the company the app takes it for, most common first. */
 export function planNames(table: Table, columns: Columns): { name: string; rows: number; guess: Plan | null }[] {
   const tally = new Map<string, number>();
@@ -210,7 +215,7 @@ export function readClaims(table: Table, columns: Columns, planChoices: Record<s
 
     const claim: Claim = {
       id, rx: cell('rx'), ndc, drug: cell('drug') || ndc, quantity, filled, plan,
-      bin: cell('bin'), pcn: cell('pcn'), paid, cost: round(cost), ...(patient > 0 && { patient: round(patient) }),
+      bin: cell('bin'), pcn: cell('pcn'), paid, cost: round(cost), ...(isMedicare(planName, cell('pcn')) && { medicare: true as const }), ...(patient > 0 && { patient: round(patient) }),
     };
     billed.set(id, [...(billed.get(id) ?? []), { claim, line }]);
   }

@@ -17,7 +17,7 @@ export const SAMPLE_PHARMACY: Pharmacy = {
   phone: '(615) 555-0142',
   fax: '(615) 555-0143',
   email: 'appeals@example.com',
-  address: '1247 Main Street, Nashville, TN 37203',
+  address: '1247 Main Street',
 };
 
 export function sampleClaims(csv: string): Claim[] {

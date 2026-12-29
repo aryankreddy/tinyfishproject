@@ -2,7 +2,7 @@
 // left to appeal, and what happened to it since. Nothing here is stored, so
 // changing the state or the day changes everything at once.
 
-import type { Answer, Appeal, Claim, Day, Period, Plan, Workspace } from '@/lib/types';
+import type { Answer, Appeal, Claim, Day, Period, Workspace } from '@/lib/types';
 import { addPeriod, addPeriodWithHolidays, daysBetween } from '@/lib/dates';
 import { round, total } from '@/lib/money';
 import { averageCost, type Prices } from '@/lib/prices';
@@ -16,9 +16,9 @@ export interface Window {
   from: 'state' | 'plan' | null;
 }
 
-/** State law comes first, because the plans' own rules give way to it. */
-export function appealWindow(plan: Plan, state: string): Window {
-  const law = STATE_LAWS[state];
+/** State law comes first, because the plans' own rules give way to it. Medicare plans keep their own rules. */
+export function appealWindow({ plan, medicare }: Pick<Claim, 'plan' | 'medicare'>, state: string): Window {
+  const law = medicare ? undefined : STATE_LAWS[state];
   if (law?.window) return { period: law.window, from: 'state' };
   if (law?.contractOnly) return { period: null, from: null };
   const own = PLAN_RULES[plan].window;
@@ -26,8 +26,8 @@ export function appealWindow(plan: Plan, state: string): Window {
 }
 
 /** The last day to appeal. That day still counts. Null when no source gives one. */
-export function lastDay(claim: Pick<Claim, 'plan' | 'filled'>, state: string): Day | null {
-  const { period } = appealWindow(claim.plan, state);
+export function lastDay(claim: Pick<Claim, 'plan' | 'filled' | 'medicare'>, state: string): Day | null {
+  const { period } = appealWindow(claim, state);
   return period && addPeriod(claim.filled, period);
 }
 
@@ -106,6 +106,11 @@ export type Stage = 'draft' | 'waiting' | 'overdue' | 'answered';
 
 export interface AppealView {
   appeal: Appeal;
+  medicare: boolean;
+  /** The plan, and whether this is its Medicare side. */
+  name: string;
+  /** The state whose law applies. Empty for Medicare. */
+  state: string;
   /** For a draft, only the claims that can still be sent. */
   claims: DeskClaim[];
   /** How many claims a draft lost because their last day passed. */
@@ -124,9 +129,11 @@ export interface AppealView {
   reviewBy: Day | null;
 }
 
-export function readAppeal(appeal: Appeal, desk: DeskClaim[], state: string, day: Day): AppealView {
+export function readAppeal(appeal: Appeal, desk: DeskClaim[], pharmacyState: string, day: Day): AppealView {
   const ids = new Set(appeal.claimIds);
   const all = desk.filter((claim) => ids.has(claim.id)).sort((a, b) => b.short - a.short);
+  const medicare = all[0]?.medicare === true;
+  const state = medicare ? '' : pharmacyState;
   const law: StateLaw | undefined = STATE_LAWS[state];
   const answerDue = appeal.sent && law?.answer ? addPeriodWithHolidays(appeal.sent, law.answer) : null;
   const live = all.filter((claim) => claim.status === 'draft');
@@ -136,6 +143,9 @@ export function readAppeal(appeal: Appeal, desk: DeskClaim[], state: string, day
 
   return {
     appeal,
+    medicare,
+    name: medicare ? `${appeal.plan} Medicare` : appeal.plan,
+    state,
     claims,
     dropped: all.length - claims.length,
     short: shortTotal(claims),
@@ -149,11 +159,11 @@ export function readAppeal(appeal: Appeal, desk: DeskClaim[], state: string, day
   };
 }
 
-/** One new appeal for each plan among the chosen claims. */
+/** One new appeal for each plan among the chosen claims. A plan's Medicare claims go on their own, under different rules. */
 export function draftAppeals(claims: DeskClaim[], day: Day, newId: () => string): Appeal[] {
-  const byPlan = Map.groupBy(claims.filter((claim) => claim.status === 'open'), (claim) => claim.plan);
-  return [...byPlan].map(([plan, group]) => ({
-    id: newId(), plan, claimIds: group.map((claim) => claim.id),
+  const byPlan = Map.groupBy(claims.filter((claim) => claim.status === 'open'), (claim) => `${claim.plan}/${claim.medicare ?? false}`);
+  return [...byPlan.values()].map((group) => ({
+    id: newId(), plan: group[0]!.plan, claimIds: group.map((claim) => claim.id),
     created: day, sent: null, answered: null, answers: {}, reviewAsked: null, reviewAnswered: null,
   }));
 }
@@ -190,84 +200,4 @@ export function undoReview(appeal: Appeal): Appeal {
     return [id, answer.byState > 0 ? { result: 'paid', amount: answer.byState } : { result: 'refused' }];
   };
   return { ...appeal, reviewAnswered: null, answers: Object.fromEntries(Object.entries(appeal.answers).map(before)) };
-}
-
-// --- Patterns ---
-
-export interface PlanPattern {
-  plan: Plan;
-  claims: number;
-  underpaid: number;
-  short: number;
-  won: number;
-  late: number; // dollars whose window closed with nothing sent
-}
-
-export function planPatterns(desk: DeskClaim[]): PlanPattern[] {
-  return [...Map.groupBy(desk, (claim) => claim.plan)]
-    .map(([plan, claims]) => ({
-      plan,
-      claims: claims.length,
-      underpaid: claims.filter((claim) => claim.short > 0).length,
-      short: shortTotal(claims),
-      won: total(claims.map((claim) => claim.won)),
-      late: shortTotal(claims.filter((claim) => claim.status === 'late')),
-    }))
-    .sort((a, b) => b.short - a.short);
-}
-
-export interface DrugPattern {
-  plan: Plan;
-  drug: string;
-  ndc: string;
-  fills: number;
-  underpaid: number;
-  short: number;
-  open: number;
-  paidPerUnit: number;
-  costPerUnit: number;
-  averagePerUnit: number | null;
-}
-
-/** Drugs one plan has underpaid at least twice. The same low price keeps coming back until it is appealed. */
-export function drugPatterns(desk: DeskClaim[]): DrugPattern[] {
-  return [...Map.groupBy(desk, (claim) => `${claim.plan}/${claim.ndc}`).values()]
-    .map((fills) => {
-      const under = fills.filter((claim) => claim.short > 0);
-      const units = under.reduce((sum, claim) => sum + claim.quantity, 0);
-      const first = fills[0]!;
-      const average = under[0]?.average ?? null;
-      return {
-        plan: first.plan, drug: first.drug, ndc: first.ndc, fills: fills.length, underpaid: under.length, short: shortTotal(under),
-        open: under.filter((claim) => claim.status === 'open' && claim.lastDay !== null).length,
-        paidPerUnit: total(under.map((claim) => claim.paid)) / units,
-        costPerUnit: total(under.map((claim) => claim.cost)) / units,
-        averagePerUnit: average === null ? null : average / under[0]!.quantity,
-      };
-    })
-    .filter((pattern) => pattern.underpaid >= 2)
-    .sort((a, b) => b.short - a.short);
-}
-
-export interface PaidShortAgain {
-  won: DeskClaim;
-  again: DeskClaim[];
-}
-
-/** Fills underpaid by the same plan on the same drug after an appeal on it was won. */
-export function paidShortAgain(desk: DeskClaim[], appeals: Appeal[]): PaidShortAgain[] {
-  const answered = new Map(appeals.map((appeal) => [appeal.id, appeal.answered]));
-  const wins = new Map<string, DeskClaim>();
-  for (const claim of desk) {
-    const key = `${claim.plan}/${claim.ndc}`;
-    const earlier = wins.get(key);
-    if (claim.status === 'won' && (!earlier || answered.get(claim.appealId!)! < answered.get(earlier.appealId!)!)) wins.set(key, claim);
-  }
-  return [...wins.entries()]
-    .map(([key, won]) => {
-      const since = answered.get(won.appealId!)!;
-      return { won, again: desk.filter((claim) => claim.short > 0 && claim.filled >= since && `${claim.plan}/${claim.ndc}` === key) };
-    })
-    .filter(({ again }) => again.length > 0)
-    .sort((a, b) => shortTotal(b.again) - shortTotal(a.again));
 }

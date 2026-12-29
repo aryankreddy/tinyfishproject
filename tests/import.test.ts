@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bestTable, guessColumns, mergeClaims, missingColumns, planNames, readClaims, readTable, tableFrom, tidyDrafts } from '@/lib/import';
+import { bestTable, guessColumns, mergeClaims, missingColumns, planNames, readClaims, readTable, tableFrom, tidyDrafts, isMedicare } from '@/lib/import';
 import { practiceFile } from '@/lib/practice';
 import { sampleClaims } from '@/lib/sample';
 import { CSV } from './helpers';
@@ -180,4 +180,10 @@ test('a reversal is matched with or without the copay, and one fill billed to tw
   const two = read(row('1', '10'), row('1', '3', { plan: 'Caremark' }));
   assert.equal(two.claims.length, 0);
   assert.match(two.skipped[0]!.reason, /two plans/);
+});
+
+test('Medicare plans are recognized by name or processor code', () => {
+  assert.equal(isMedicare('HUMANA PART D', ''), true);
+  assert.equal(isMedicare('SILVERSCRIPT', 'MEDDADV'), true);
+  assert.equal(isMedicare('CAREMARK PCS', 'ADV'), false);
 });

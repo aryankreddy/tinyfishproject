@@ -3,6 +3,7 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import Header from '@/components/Header';
+import Picker from '@/components/Picker';
 import StateSelect from '@/components/StateSelect';
 import { useStore } from '@/components/store';
 import { formatDay, toDay } from '@/lib/dates';
@@ -23,7 +24,7 @@ const DETAILS: { key: Exclude<keyof Pharmacy, 'state' | 'name'>; label: string; 
   { key: 'address', label: 'Address' },
 ];
 
-const INPUT = 'mt-1 h-11 w-full rounded-md border border-line bg-white px-3';
+const INPUT = 'mt-1 h-10 w-full rounded-md border border-line bg-white px-3';
 
 async function readFile(file: File): Promise<Table | null> {
   if (!/\.xlsx$/i.test(file.name)) return readTable(await file.text());
@@ -33,7 +34,7 @@ async function readFile(file: File): Promise<Table | null> {
 }
 
 export default function ImportPage() {
-  const { own, workspace, importOwn, deleteOwn } = useStore();
+  const { own, importOwn, deleteOwn } = useStore();
   const router = useRouter();
   const [file, setFile] = useState<{ name: string; table: Table; madeUp: boolean } | null>(null);
   const [columns, setColumns] = useState<Columns>({});
@@ -108,73 +109,64 @@ export default function ImportPage() {
   return (
     <>
       <Header />
-      <main className="mx-auto max-w-4xl px-4 py-6 pb-20 sm:px-8 sm:py-8">
-        <h1 className="wide text-3xl font-extrabold sm:text-4xl">Add claims</h1>
-        <p className="mt-2 text-lg text-soft">Export paid claims from your pharmacy software. The file is read in this browser and is not uploaded.</p>
+      <main className="mx-auto max-w-3xl px-4 pt-8 pb-16 sm:px-8 sm:pt-12">
+        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Add claims</h1>
+        <p className="mt-2 text-lg text-soft">Export paid claims from your pharmacy software. The file stays in this browser.</p>
 
         <label
           onDragOver={(event) => { event.preventDefault(); setOver(true); }}
           onDragLeave={() => setOver(false)}
           onDrop={(event) => { event.preventDefault(); setOver(false); void choose(event.dataTransfer.files[0]); }}
-          className={`mt-6 block cursor-pointer border-2 border-dashed p-8 text-center has-focus-visible:outline-3 has-focus-visible:outline-go ${over ? 'border-go bg-white' : 'border-soft/50 bg-label'}`}
+          className={`mt-6 block cursor-pointer rounded-md border border-dashed px-6 py-12 text-center has-focus-visible:outline-2 ${over ? 'border-ink bg-hover' : 'border-past hover:border-ink'}`}
         >
           <input type="file" accept=".csv,.txt,.xlsx" className="sr-only" onChange={(event) => { void choose(event.target.files?.[0]); event.target.value = ''; }} />
-          <span className="text-xl font-bold">{file ? file.name : 'Drop a CSV or Excel file here'}</span>
-          <span className="mt-1 block font-semibold text-go underline">{file ? 'Choose another file' : 'Choose a file'}</span>
+          {file ? <>{file.name}, <span className="underline underline-offset-3">change</span></> : <>Drop a CSV or Excel file, or <span className="underline underline-offset-3">choose one</span></>}
         </label>
-        {error && <p role="alert" className="mt-3 font-semibold text-stop">{error}</p>}
+        {error && <p role="alert" className="mt-3 text-urgent">{error}</p>}
         {!file && (
-          <p className="mt-4">
-            No file at hand?{' '}
-            <button type="button" onClick={() => void practice()} className="font-semibold text-go underline">Try a messy practice file</button>
-          </p>
+          <button type="button" onClick={() => void practice()} className="link mt-3 py-1 text-soft">Try a practice file</button>
         )}
 
         {file && (
           <form onSubmit={save}>
-            <Section title={missing.length > 0 ? `Which column is ${FIELDS[missing[0]!].label.toLowerCase()}?` : 'Columns'}>
+            <Section title={missing.length > 0 ? `Choose the column for "${FIELDS[missing[0]!].label}"` : 'Columns'}>
               <ul className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
                 {(Object.keys(FIELDS) as Field[]).map((field) => {
                   const lacks = missing.includes(field);
                   return (
                     <li key={field}>
-                      <label className="font-semibold" htmlFor={`column-${field}`}>{FIELDS[field].label}{!FIELDS[field].required && <span className="font-normal text-soft"> (optional)</span>}</label>
-                      <select
+                      <label htmlFor={`column-${field}`}>{FIELDS[field].label}{!FIELDS[field].required && <span className="text-soft"> (optional)</span>}</label>
+                      <Picker
                         id={`column-${field}`}
-                        value={columns[field] ?? ''}
-                        onChange={(event) => setColumns({ ...columns, [field]: event.target.value === '' ? undefined : Number(event.target.value) })}
-                        className={`${INPUT} ${lacks ? 'border-2 border-soon' : ''}`}
-                      >
-                        <option value="">{lacks ? 'Choose a column' : 'Not in this file'}</option>
-                        {file.table.headers.map((header, i) => <option key={i} value={i}>{header || `Column ${i + 1}`}</option>)}
-                      </select>
-                      {field === 'paid' && columns.patient === undefined && !lacks && <span className="mt-1 block text-sm text-soft">Should include the patient&apos;s copay. If that is in its own column, choose it below.</span>}
-                      {example(field) && <span className="mt-1 block truncate text-sm text-soft">First value: {example(field)}</span>}
+                        value={String(columns[field] ?? '')}
+                        onChange={(value) => setColumns({ ...columns, [field]: value === '' ? undefined : Number(value) })}
+                        groups={[{ options: [{ value: '', label: lacks ? 'Choose a column' : 'Not in this file' }, ...file.table.headers.map((header, i) => ({ value: String(i), label: header || `Column ${i + 1}` }))] }]}
+                        className={`mt-1 w-full ${lacks ? 'border-urgent' : ''}`}
+                      />
+                      {field === 'paid' && columns.patient === undefined && !lacks && <span className="mt-1 block text-sm text-soft">Has to include the patient&apos;s copay, unless that has its own column.</span>}
+                      {example(field) && <span className="mt-1 block truncate text-sm text-soft">{example(field)}</span>}
                     </li>
                   );
                 })}
               </ul>
               {columns.patient !== undefined && columns.paid !== undefined && (
                 <div className="mt-5">
-                  <label htmlFor="copay-included" className="font-semibold">Does &quot;{file.table.headers[columns.paid]}&quot; already include what the patient paid?</label>
-                  <select id="copay-included" value={includesCopay ? 'yes' : 'no'} onChange={(event) => setCopayAnswer(event.target.value === 'yes')} className={INPUT}>
-                    <option value="no">No, add the two together</option>
-                    <option value="yes">Yes, it is the full amount</option>
-                  </select>
+                  <label htmlFor="copay-included">Does &quot;{file.table.headers[columns.paid]}&quot; already include what the patient paid?</label>
+                  <Picker id="copay-included" value={includesCopay ? 'yes' : 'no'} onChange={(value) => setCopayAnswer(value === 'yes')} groups={[{ options: [{ value: 'no', label: 'No, add the two together' }, { value: 'yes', label: 'Yes, it is the full amount' }] }]} className="mt-1 w-full" />
                 </div>
               )}
             </Section>
 
             {unknown.length > 0 && (
               <Section title="Who runs these plans?">
-                <p className="mb-3 text-soft">The company is often printed on the back of the member&apos;s card. Rows left unmatched are skipped.</p>
+                <p className="mb-3 text-soft">It is often printed on the back of the member&apos;s card.</p>
                 <PlanChoices names={unknown} choices={planChoices} onChange={setPlanChoices} />
               </Section>
             )}
 
             {known.length > 0 && (
-              <details className="mt-8 border-y border-line py-3">
-                <summary className="cursor-pointer font-semibold">Check {count(known.length, 'plan name')} the app matched</summary>
+              <details className="mt-8">
+                <summary className="cursor-pointer">Check {count(known.length, 'matched plan')}</summary>
                 <div className="mt-3"><PlanChoices names={known} choices={planChoices} onChange={setPlanChoices} /></div>
               </details>
             )}
@@ -196,7 +188,7 @@ export default function ImportPage() {
                 {skipped.length > 0 && (
                   <ul className="mt-3 divide-y divide-line border-y border-line">
                     {skippedSummary(skipped).map(({ reason, lines }) => (
-                      <li key={reason} className="flex flex-wrap justify-between gap-x-6 py-2"><span className="font-medium">{reason}</span><span className="text-soft">{lineList(lines)}</span></li>
+                      <li key={reason} className="flex flex-wrap justify-between gap-x-6 py-2"><span>{reason}</span><span className="text-soft">{lineList(lines)}</span></li>
                     ))}
                   </ul>
                 )}
@@ -206,22 +198,22 @@ export default function ImportPage() {
             {result && merged && (merged.claims.length > 0 || merged.cancelled > 0) && (
               <Section title="The pharmacy on the letters">
                 <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
-                  <label className="font-semibold">Name
-                    <input required value={pharmacy.name} onChange={(event) => setPharmacy({ ...pharmacy, name: event.target.value })} className={`${INPUT} font-normal`} />
+                  <label>Name
+                    <input required value={pharmacy.name} onChange={(event) => setPharmacy({ ...pharmacy, name: event.target.value })} className={INPUT} />
                   </label>
                   <div>
-                    <label htmlFor="pharmacy-state" className="font-semibold">State</label>
-                    <StateSelect id="pharmacy-state" value={pharmacy.state} onChange={(state) => setPharmacy({ ...pharmacy, state })} className={INPUT} />
+                    <label htmlFor="pharmacy-state">State</label>
+                    <StateSelect id="pharmacy-state" value={pharmacy.state} onChange={(state) => setPharmacy({ ...pharmacy, state })} className="mt-1 w-full" />
                   </div>
                   {DETAILS.map(({ key, label, type }) => (
-                    <label key={key} className="font-semibold">{label} <span className="font-normal text-soft">(optional)</span>
-                      <input type={type ?? 'text'} value={pharmacy[key]} onChange={(event) => setPharmacy({ ...pharmacy, [key]: event.target.value })} className={`${INPUT} font-normal`} />
+                    <label key={key}>{label} <span className="text-soft">(optional)</span>
+                      <input type={type ?? 'text'} value={pharmacy[key]} onChange={(event) => setPharmacy({ ...pharmacy, [key]: event.target.value })} className={INPUT} />
                     </label>
                   ))}
                 </div>
                 {own && own.madeUp !== file.madeUp && <p className="mt-4 text-soft">This replaces the {own.madeUp ? 'practice claims' : 'claims you added before, with their appeals'}.</p>}
-                <button disabled={!pharmacy.name.trim() || !pharmacy.state} className="press mt-6 h-12 rounded-md bg-go px-6 text-lg font-bold text-white hover:bg-bottle disabled:opacity-40">
-                  {earlier ? 'Update the desk' : `Put ${count(merged.claims.length, 'claim')} on the desk`}
+                <button disabled={!pharmacy.name.trim() || !pharmacy.state} className="btn btn-main mt-6">
+                  {earlier ? 'Update claims' : `Add ${count(merged.claims.length, 'claim')}`}
                 </button>
               </Section>
             )}
@@ -234,11 +226,10 @@ export default function ImportPage() {
             <button
               type="button"
               onClick={() => { if (window.confirm(`Delete ${count(own.claims.length, 'claim')} and ${count(own.appeals.length, 'appeal')} from this browser? This cannot be undone.`)) deleteOwn(); }}
-              className="press mt-3 h-11 rounded-md border-2 border-stop px-4 font-bold text-stop"
+              className="btn mt-3 text-urgent"
             >
-              Delete them
+              Delete
             </button>
-            {workspace !== own && <p className="mt-3 text-sm text-soft">You are looking at the sample now. Use the button at the top to go back.</p>}
           </Section>
         )}
       </main>
@@ -247,7 +238,7 @@ export default function ImportPage() {
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="mt-10"><h2 className="mb-3 text-2xl font-extrabold">{title}</h2>{children}</section>;
+  return <section className="mt-10"><h2 className="mb-4 text-xl font-semibold">{title}</h2>{children}</section>;
 }
 
 interface PlanChoicesProps {
@@ -261,16 +252,14 @@ function PlanChoices({ names, choices, onChange }: PlanChoicesProps) {
     <ul className="space-y-3">
       {names.map(({ name, rows, guess }) => (
         <li key={name} className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <label htmlFor={`plan-${name}`} className="min-w-52 flex-1 font-semibold">{name} <span className="font-normal text-soft">{count(rows, 'row')}</span></label>
-          <select
+          <label htmlFor={`plan-${name}`} className="min-w-52 flex-1">{name} <span className="text-soft">{count(rows, 'row')}</span></label>
+          <Picker
             id={`plan-${name}`}
             value={(Object.hasOwn(choices, name) ? choices[name] : guess) ?? ''}
-            onChange={(event) => onChange({ ...choices, [name]: PLANS.find((plan) => plan === event.target.value) ?? null })}
-            className="h-11 w-full rounded-md border border-line bg-white px-3 sm:w-64"
-          >
-            <option value="">Skip these rows</option>
-            {PLANS.map((plan) => <option key={plan} value={plan}>{plan}</option>)}
-          </select>
+            onChange={(value) => onChange({ ...choices, [name]: PLANS.find((plan) => plan === value) ?? null })}
+            groups={[{ options: [{ value: '', label: 'Skip these rows' }, ...PLANS.map((plan) => ({ value: plan, label: plan }))] }]}
+            className="w-full sm:w-64"
+          />
         </li>
       ))}
     </ul>

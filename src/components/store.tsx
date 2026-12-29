@@ -148,7 +148,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   if (failed) {
     return <p role="alert" className="mx-auto max-w-xl p-8 text-lg">The sample claims did not load. Check that the app is still running, then reload this page.</p>;
   }
-  if (!store) return <div className="min-h-dvh bg-bottle" aria-busy="true" aria-label="Loading claims" />;
+  if (!store) return <div className="min-h-dvh" aria-busy="true" aria-label="Loading claims" />;
   return <StoreContext value={store}>{children}</StoreContext>;
 }
 

@@ -1,0 +1,31 @@
+'use client';
+
+import { useStore } from '@/components/store';
+import { appealWindow, type DeskClaim } from '@/lib/desk';
+import { formatDay, periodText } from '@/lib/dates';
+import { money } from '@/lib/money';
+import { PLAN_RULES } from '@/lib/plans';
+import { STATE_LAWS, stateName } from '@/lib/state-laws';
+
+/** What the row above it does not say: the fill, the average cost, and why the deadline is what it is. */
+export default function ClaimFacts({ claim }: { claim: DeskClaim }) {
+  const { workspace: { pharmacy } } = useStore();
+  const { period, from } = appealWindow(claim, pharmacy.state);
+  const law = STATE_LAWS[pharmacy.state];
+  const rule = PLAN_RULES[claim.plan];
+  const source = from === 'state' && law ? law.url : rule.sources[0]!.url;
+
+  return (
+    <div className="space-y-1 text-soft">
+      <p>Rx {claim.rx}, quantity {claim.quantity.toLocaleString('en-US')}, filled {formatDay(claim.filled, 'MMM d')}</p>
+      {claim.average !== null && <p>The average US pharmacy pays {money(claim.average)}.{claim.evidence === 'weak' && ' You paid more, so check the invoice first.'}</p>}
+      <p>
+        {claim.medicare && 'State law may not cover Medicare plans. '}
+        {!period ? `${claim.medicare ? `${claim.plan} publishes no deadline.` : law ? `${law.name} law gives no usable deadline.` : `${stateName(pharmacy.state)} law has not been checked.`} Look in your contract.`
+          : from === 'state' && law ? `${law.name} gives ${law.minimum ? 'at least ' : ''}${periodText(period)} from the fill.`
+          : `${claim.plan} gives ${periodText(period)} from the fill.`}{' '}
+        <a href={source} target="_blank" rel="noreferrer" className="link">Source</a>
+      </p>
+    </div>
+  );
+}

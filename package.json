@@ -13,6 +13,7 @@
     "prices": "tsx scripts/update-prices.ts"
   },
   "dependencies": {
+    "@base-ui/react": "1.10.0",
     "@fontsource-variable/archivo": "^6.0.1",
     "date-fns": "^4.4.0",
     "fflate": "^0.8.4",

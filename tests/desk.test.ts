@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addPeriodWithHolidays } from '@/lib/dates';
-import { decideReview, draftAppeals, lastDay, paidShortAgain, readAppeal, readDesk, recordAnswers, sendable, shortTotal, undoReview, workOrder } from '@/lib/desk';
+import { decideReview, draftAppeals, lastDay, readAppeal, readDesk, recordAnswers, sendable, shortTotal, undoReview, workOrder } from '@/lib/desk';
 import { STATE_LAWS } from '@/lib/state-laws';
 import type { Appeal, Claim, Workspace } from '@/lib/types';
 import { CSV, PHARMACY, PRICES, claim, sample } from './helpers';
@@ -88,13 +88,6 @@ test('a win counts what was paid, not what was asked', () => {
   assert.equal(readAppeal(won, desk([claim()], [won]), 'TN', '2026-02-26').won, 4);
 });
 
-test('underpaying a drug again after a win is noticed', () => {
-  const won = appeal({ sent: '2026-02-11', answered: '2026-02-18', answers: { 1000001: { result: 'paid', amount: 7.5 } } });
-  const claims = desk([claim({ filled: '2026-02-10' }), claim({ rx: '2', filled: '2026-02-20' }), claim({ rx: '3', filled: '2026-02-12' })], [won]);
-  const [again] = paidShortAgain(claims, [won]);
-  assert.deepEqual(again!.again.map((c) => c.rx), ['2']); // the February 12 fill came before the answer
-});
-
 test('a draft shows only the claims that can still go out, and sending it leaves the rest behind', () => {
   const both = appeal({ claimIds: ['1000001', '2'] });
   const claims = desk([claim(), claim({ rx: '2', filled: '2026-02-17' })], [both], '2026-02-27'); // the second closed on February 26
@@ -129,4 +122,21 @@ test('claims not answered yet keep waiting in their own appeal', () => {
 
 test('Mississippi shows no date, because plans publish a longer time than its law allows', () => {
   for (const plan of ['Humana', 'Prime Therapeutics', 'OptumRx'] as const) assert.equal(lastDay(claim({ plan }), 'MS'), null);
+});
+
+test('Louisiana counts 15 business days from the fill', () => {
+  assert.equal(lastDay(claim({ filled: '2026-02-09' }), 'LA'), '2026-03-02');
+});
+
+test('a Medicare claim keeps its plan\'s own deadline, and never goes in a letter with state-law claims', () => {
+  const medicare = claim({ rx: '2', plan: 'Humana', medicare: true });
+  const other = claim({ rx: '3', plan: 'Humana' });
+  assert.equal(lastDay(medicare, 'TN'), '2026-04-21'); // Humana's 60 days
+  assert.equal(lastDay(other, 'TN'), '2026-03-03'); // Tennessee's 7 business days
+  const workspace: Workspace = { madeUp: true, pharmacy: PHARMACY, claims: [medicare, other], appeals: [], day: '2026-02-26' };
+  let n = 0;
+  const drafts = draftAppeals(readDesk(workspace, null), '2026-02-26', () => String(n++));
+  assert.equal(drafts.length, 2);
+  const views = drafts.map((draft) => readAppeal({ ...draft, sent: '2026-02-26' }, readDesk({ ...workspace, appeals: drafts }, null), 'TN', '2026-02-26'));
+  assert.deepEqual(views.map((view) => [view.name, view.state, view.answerDue !== null]).sort(), [['Humana Medicare', '', false], ['Humana', 'TN', true]]);
 });

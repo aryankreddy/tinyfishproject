@@ -90,14 +90,14 @@ export const STATE_LAWS: Record<string, StateLaw> = {
     note: 'The law says "days" without saying which kind. The app uses calendar days.',
   },
   LA: {
-    name: 'Louisiana', window: { days: 15, unit: 'calendar' }, countsFrom: 'the fill date or payment', answer: { days: 15, unit: 'business' },
+    name: 'Louisiana', window: { days: 15, unit: 'business' }, countsFrom: 'the fill date', answer: { days: 15, unit: 'business' },
     review: {
       who: 'the Louisiana Commissioner of Insurance', within: { days: 15, unit: 'business' },
       citation: 'La. R.S. 22:1865', url: 'https://legis.la.gov/legis/Law.aspx?d=919539',
     },
     citation: 'La. R.S. 22:1865', url: 'https://legis.la.gov/legis/Law.aspx?d=919539',
     also: { label: 'La. R.S. 22:1868', url: 'https://legis.la.gov/legis/Law.aspx?d=1430989' },
-    note: 'One section gives 15 business days from the fill, the other 15 days from payment. The app uses 15 calendar days, the shorter.',
+    note: 'Another section gives 15 days from payment, which usually comes after the fill.',
   },
   MN: {
     name: 'Minnesota', window: { days: 15, unit: 'business' }, countsFrom: 'the claim', answer: { days: 7, unit: 'business' },
@@ -127,9 +127,9 @@ export const STATE_LAWS: Record<string, StateLaw> = {
     citation: '59 O.S. § 360(A)(4)', url: 'https://www.oklegislature.gov/OK_Statutes/CompleteTitles/os59.pdf',
   },
   OR: {
-    name: 'Oregon', window: { days: 60, unit: 'calendar' }, minimum: true, countsFrom: 'payment', answer: { days: 7, unit: 'business' },
+    name: 'Oregon', window: { days: 30, unit: 'calendar' }, countsFrom: 'the claim', answer: { days: 7, unit: 'business' },
     citation: 'ORS 735.534', url: 'https://www.oregonlegislature.gov/bills_laws/ors/ors735.html',
-    note: 'The law also says an appeal must be completed within 30 calendar days of the claim, so filing in the first weeks is safer.',
+    note: 'The law gives at least 60 days from payment, but also says an appeal must be completed within 30 calendar days of the claim. The app uses 30, the shorter.',
   },
   TN: {
     name: 'Tennessee', window: { days: 7, unit: 'business' }, countsFrom: 'the claim', answer: { days: 7, unit: 'business' },

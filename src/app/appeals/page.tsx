@@ -5,13 +5,13 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import AppealDetail from '@/components/AppealDetail';
 import Header from '@/components/Header';
-import { Sticker, daysLeftText } from '@/components/Sticker';
+import { Status, daysLeftText } from '@/components/Status';
 import { useStore } from '@/components/store';
 import type { AppealView } from '@/lib/desk';
 import { daysBetween, formatDay } from '@/lib/dates';
 import { appealFile } from '@/lib/documents';
 import { downloadAll } from '@/lib/download';
-import { count, money, total } from '@/lib/money';
+import { money, total } from '@/lib/money';
 
 export default function AppealsPage() {
   return (
@@ -44,7 +44,7 @@ function Appeals() {
   async function downloadDrafts() {
     setZipFailed(false);
     try {
-      const files = await Promise.all(drafts.map(({ appeal, claims }) => appealFile({ plan: appeal.plan, claims, pharmacy, day, prices, sample: madeUp })));
+      const files = await Promise.all(drafts.map(({ appeal, claims, state }) => appealFile({ plan: appeal.plan, claims, pharmacy: { ...pharmacy, state }, day, prices, sample: madeUp })));
       await downloadAll(files, `appeals-${day}.zip`);
     } catch {
       setZipFailed(true);
@@ -53,50 +53,39 @@ function Appeals() {
 
   if (appeals.length === 0) {
     return (
-      <main className="mx-auto max-w-7xl px-4 py-10 sm:px-8">
-        <h1 className="wide text-3xl font-extrabold">No appeals yet</h1>
-        <p className="mt-3 text-lg text-soft">Tick claims on the desk and choose <strong>Write the appeals</strong>. They will appear here.</p>
-        <Link href="/" className="press mt-6 inline-block rounded-md bg-go px-5 py-3 font-bold text-white">Go to the desk</Link>
+      <main className="mx-auto max-w-5xl px-4 py-12 sm:px-8">
+        <h1 className="text-3xl font-semibold tracking-tight">No appeals yet</h1>
+        <p className="mt-2 text-lg text-soft">Choose claims and write their appeals, and they will appear here.</p>
+        <Link href="/" className="btn btn-main mt-6 inline-flex items-center">Choose claims</Link>
       </main>
     );
   }
 
   return (
-    <main className="mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)] gap-8 px-4 py-6 sm:px-8 lg:grid-cols-[320px_minmax(0,1fr)]">
+    <main className="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)] gap-14 px-4 pt-8 pb-16 sm:px-8 sm:pt-12 lg:grid-cols-[250px_minmax(0,1fr)]">
       <div className={opened ? 'hidden lg:block' : ''}>
-        <h1 className="wide text-3xl font-extrabold">Appeals</h1>
-        {won > 0 && <p className="mt-1 text-soft">{money(won)} won so far{madeUp && ', on made-up answers'}.</p>}
-        {drafts.length > 1 && (
-          <button type="button" onClick={downloadDrafts} className="press mt-4 h-11 w-full rounded-md bg-go px-4 font-bold text-white hover:bg-bottle">
-            Download all {drafts.length} drafts
-          </button>
-        )}
-        {zipFailed && <p role="alert" className="mt-2 text-stop">The files could not be made. Open each draft and download it there.</p>}
+        <h1 className="text-2xl leading-tight font-semibold tracking-tight">{won > 0 ? `${money(won)} won back` : 'Appeals'}</h1>
         {sections.map(({ title, list }) => (
-          <section key={title} className="mt-6">
-            <h2 className="pb-1.5 text-lg font-bold">{title}</h2>
-            <ul className="divide-y divide-line border-y border-line">
+          <section key={title} className="mt-8">
+            <h2 className="pb-1 text-sm text-soft">{title}</h2>
+            <ul className="-mx-3">
               {list.map((view) => (
                 <li key={view.appeal.id}>
-                  <Link href={`/appeals?open=${view.appeal.id}`} aria-current={view === shown || undefined} className="block px-3 py-3 hover:bg-label lg:aria-[current=true]:bg-label">
-                    <span className="flex items-baseline justify-between gap-3">
-                      <strong className="text-lg">{view.appeal.plan}</strong>
-                      <span className="font-bold">{money(view.short)}</span>
-                    </span>
-                    <span className="mt-1 flex items-center justify-between gap-3 text-sm text-soft">
-                      {count(view.claims.length, 'claim')}
-                      <StageSticker view={view} day={day} />
-                    </span>
+                  <Link href={`/appeals?open=${view.appeal.id}`} aria-current={view === shown || undefined} className="block rounded-md px-3 py-2 hover:bg-hover lg:aria-[current=true]:bg-hover">
+                    <span className="flex justify-between gap-3">{view.name}<span className="font-semibold">{money(view.short)}</span></span>
+                    <span className="text-sm"><StageStatus view={view} day={day} /></span>
                   </Link>
                 </li>
               ))}
             </ul>
+            {title === 'Ready to send' && drafts.length > 1 && <button type="button" onClick={downloadDrafts} className="link mt-2 py-1 text-soft">Download all {drafts.length}</button>}
+            {title === 'Ready to send' && zipFailed && <p role="alert" className="mt-2 text-urgent">The files could not be made. Download each one on its own.</p>}
           </section>
         ))}
       </div>
       {shown && (
         <div className={opened ? '' : 'hidden lg:block'}>
-          <button type="button" onClick={() => router.push('/appeals')} className="mb-4 font-semibold text-go underline lg:hidden">All appeals</button>
+          <button type="button" onClick={() => router.push('/appeals')} className="link mb-6 py-1 text-soft lg:hidden">All appeals</button>
           <AppealDetail key={shown.appeal.id} view={shown} />
         </div>
       )}
@@ -104,16 +93,16 @@ function Appeals() {
   );
 }
 
-function StageSticker({ view, day }: { view: AppealView; day: string }) {
-  if (view.expired) return <Sticker tone="plain">Too late to send</Sticker>;
+function StageStatus({ view, day }: { view: AppealView; day: string }) {
+  if (view.expired) return <Status>Too late to send</Status>;
   if (view.stage === 'draft') {
     const left = view.sendBy === null ? null : daysBetween(day, view.sendBy);
-    return left === null ? <Sticker tone="open">No known deadline</Sticker> : <Sticker tone={left <= 1 ? 'soon' : 'open'}>{daysLeftText(left)}</Sticker>;
+    return left === null ? <Status>No known deadline</Status> : <Status urgent={left <= 1}>{daysLeftText(left)}</Status>;
   }
-  if (view.stage === 'overdue') return <Sticker tone="soon">Was due {formatDay(view.answerDue!, 'MMM d')}</Sticker>;
-  if (view.stage === 'waiting') return <Sticker tone="plain">{view.answerDue ? `Due ${formatDay(view.answerDue, 'MMM d')}` : `Sent ${formatDay(view.appeal.sent!, 'MMM d')}`}</Sticker>;
+  if (view.stage === 'overdue') return <Status urgent>Was due {formatDay(view.answerDue!, 'MMM d')}</Status>;
+  if (view.stage === 'waiting') return <Status>{view.answerDue ? `Due ${formatDay(view.answerDue, 'MMM d')}` : `Sent ${formatDay(view.appeal.sent!, 'MMM d')}`}</Status>;
   const canReview = view.owed.some((claim) => claim.status !== 'review') && !view.appeal.reviewAnswered && view.reviewBy !== null && view.reviewBy >= day;
-  if (canReview) return <Sticker tone="soon">{view.owed.length} short, act by {formatDay(view.reviewBy!, 'MMM d')}</Sticker>;
-  if (view.owed.some((claim) => claim.status === 'review')) return <Sticker tone="good">With the state</Sticker>;
-  return view.won > 0 ? <Sticker tone="good">Won {money(view.won)}</Sticker> : <Sticker tone="stop">Refused</Sticker>;
+  if (canReview) return <Status urgent={daysBetween(day, view.reviewBy!) <= 1}>Ask the state by {formatDay(view.reviewBy!, 'MMM d')}</Status>;
+  if (view.owed.some((claim) => claim.status === 'review')) return <Status>With the state</Status>;
+  return view.won > 0 ? <Status>Won {money(view.won)}</Status> : <Status urgent>Refused</Status>;
 }

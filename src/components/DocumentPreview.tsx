@@ -49,9 +49,9 @@ const SHOWN = [4, 5, 6, 14, 10, 13, 8, 9]; // the filled columns, in reading ord
 /** The rows that go into OptumRx's spreadsheet. */
 export function SheetPreview({ claims, pharmacy, sample }: { claims: Claim[]; pharmacy: Pharmacy; sample: boolean }) {
   return (
-    <div className="overflow-x-auto border border-line bg-label" tabIndex={0} role="region" aria-label="Spreadsheet rows">
+    <div className="overflow-x-auto border border-line" tabIndex={0} role="region" aria-label="Spreadsheet rows">
       <table className="w-full text-left text-sm whitespace-nowrap">
-        <thead className="bg-line/60">
+        <thead className="bg-hover">
           <tr>{SHOWN.map((i) => <th key={i} scope="col" className="min-w-28 px-3 py-2 align-bottom font-semibold whitespace-normal">{OPTUM_COLUMNS[i]}</th>)}</tr>
         </thead>
         <tbody className="divide-y divide-line">
