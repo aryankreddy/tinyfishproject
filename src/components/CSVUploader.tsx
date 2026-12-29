@@ -3,6 +3,8 @@
 import { useState, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { parseClaimsCSV } from '@/lib/csv-parser';
+import { formatDay } from '@/lib/dates';
+import { SAMPLE_PHARMACY } from '@/lib/demo-mode';
 import type { ParseResult, Claim } from '@/types';
 
 type UploadState = 'idle' | 'parsed' | 'importing' | 'error';
@@ -16,8 +18,6 @@ export default function CSVUploader() {
   const [importError, setImportError] = useState('');
   const [isDragging, setIsDragging] = useState(false);
 
-  const pharmacyId = process.env['NEXT_PUBLIC_DEMO_PHARMACY_ID'] ?? '00000000-0000-0000-0000-000000000001';
-
   const handleFile = useCallback(async (file: File) => {
     if (!file.name.endsWith('.csv')) {
       setImportError('Please upload a CSV file.');
@@ -30,14 +30,14 @@ export default function CSVUploader() {
 
     try {
       const text = await file.text();
-      const result = parseClaimsCSV(text, pharmacyId);
+      const result = parseClaimsCSV(text, SAMPLE_PHARMACY.id);
       setParseResult(result);
       setState('parsed');
     } catch {
       setImportError('Failed to parse CSV file.');
       setState('error');
     }
-  }, [pharmacyId]);
+  }, []);
 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -71,7 +71,7 @@ export default function CSVUploader() {
       const res = await fetch('/api/claims', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ claims: parseResult.claims, pharmacyId }),
+        body: JSON.stringify({ claims: parseResult.claims }),
       });
 
       const json = await res.json() as { data: { inserted: number } | null; error: string | null };
@@ -87,7 +87,7 @@ export default function CSVUploader() {
       setImportError('Network error during import.');
       setState('error');
     }
-  }, [parseResult, pharmacyId, router]);
+  }, [parseResult, router]);
 
   const handleReset = useCallback(() => {
     setState('idle');
@@ -120,7 +120,7 @@ export default function CSVUploader() {
             Drag and drop your claims CSV here
           </p>
           <p className="mb-4 text-xs text-gray-500">
-            Supports PioneerRx, QS/1, BestRx export formats
+            Reads the common column names from pharmacy systems. Deadlines are judged on the current date.
           </p>
           <button
             type="button"
@@ -181,7 +181,7 @@ export default function CSVUploader() {
               </div>
               <div className="rounded-md bg-red-50 p-3 text-center">
                 <p className="text-xl font-bold text-red-700">{parseResult.summary.underwater_count}</p>
-                <p className="text-xs text-gray-500">Underwater</p>
+                <p className="text-xs text-gray-500">Underpaid</p>
               </div>
               <div className="rounded-md bg-amber-50 p-3 text-center">
                 <p className="text-xl font-bold text-amber-700">
@@ -238,7 +238,7 @@ export default function CSVUploader() {
                         <td className="px-4 py-2 text-gray-900 whitespace-nowrap">{claim.drug_name}</td>
                         <td className="px-4 py-2 text-gray-600 whitespace-nowrap">{claim.pbm_name}</td>
                         <td className="px-4 py-2 text-gray-600 whitespace-nowrap">
-                          {new Date(claim.fill_date).toLocaleDateString('en-US')}
+                          {formatDay(claim.fill_date)}
                         </td>
                         <td className="px-4 py-2 text-right text-gray-600 whitespace-nowrap">
                           ${claim.mac_reimbursement.toFixed(2)}

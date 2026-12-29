@@ -3,21 +3,23 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import ClaimsDashboard from '@/components/ClaimsDashboard';
-import type { Claim } from '@/types';
+import type { ApiResponse, Claim, DataContext } from '@/types';
 
 type LoadState = 'loading' | 'loaded' | 'empty' | 'error';
 
 export default function DashboardPage() {
   const [claims, setClaims] = useState<Claim[]>([]);
+  const [asOf, setAsOf] = useState('');
   const [loadState, setLoadState] = useState<LoadState>('loading');
 
   useEffect(() => {
     async function fetchClaims() {
       try {
-        const res = await fetch('/api/claims');
-        const json = await res.json() as { data: Claim[] | null; error: string | null };
+        const [res, contextRes] = await Promise.all([fetch('/api/claims'), fetch('/api/context')]);
+        const json = await res.json() as ApiResponse<Claim[]>;
+        const context = await contextRes.json() as ApiResponse<DataContext>;
 
-        if (!res.ok || json.error) {
+        if (!res.ok || json.error || !context.data) {
           setLoadState('error');
           return;
         }
@@ -28,6 +30,7 @@ export default function DashboardPage() {
         }
 
         setClaims(json.data);
+        setAsOf(context.data.as_of);
         setLoadState('loaded');
       } catch {
         setLoadState('error');
@@ -39,11 +42,11 @@ export default function DashboardPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <main className="mx-auto max-w-7xl px-6 py-8">
+      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-gray-900">Claims Dashboard</h1>
           <p className="mt-1 text-sm text-gray-500">
-            Review claims, identify underwater reimbursements, and select claims for appeal generation.
+            Find claims the plan paid below cost, and pick the ones to appeal.
           </p>
         </div>
 
@@ -90,7 +93,7 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {loadState === 'loaded' && <ClaimsDashboard claims={claims} />}
+        {loadState === 'loaded' && <ClaimsDashboard claims={claims} asOf={asOf} />}
       </main>
     </div>
   );

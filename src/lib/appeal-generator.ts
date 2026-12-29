@@ -1,557 +1,350 @@
 // =============================================================================
-// Appeal Document Generator
-// Generates properly formatted appeal documents per PBM:
-//   - Humana: PDF with fax cover sheet (855-381-1332)
-//   - OptumRx: Excel workbook (18 columns A-R)
-//   - Prime Therapeutics: PDF professional appeal letter
-//   - CVS Caremark / Express Scripts: PDF appeal letter (generic format)
+// Appeal documents
+//   Humana: PDF fax cover sheet and letter
+//   OptumRx: Excel rows in the column order of OptumRx's own form
+//   Prime Therapeutics, CVS Caremark, Express Scripts: PDF letter
+// Facts the claims do not contain (invoices, wholesaler) are left for the
+// pharmacy to add. Nothing is made up to fill a field.
 // =============================================================================
 
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import ExcelJS from 'exceljs';
-import { format } from 'date-fns';
-import type { Claim, Pharmacy, PBMName } from '@/types';
-import { getSubmissionRequirements } from '@/lib/pbm-rules';
+import type { Claim, PBMName, Pharmacy } from '@/types';
+import { formatDay } from '@/lib/dates';
+import { getStateLaw, getSubmissionRequirements } from '@/lib/pbm-rules';
 
-// --- Shared Helpers ---
+const PAGE_WIDTH = 612;
+const PAGE_HEIGHT = 792;
+const MARGIN = 60;
+const LINE = 16;
+const SIGN_OFF_HEIGHT = LINE * 10;
 
-function formatCurrency(amount: number): string {
+const BLACK = rgb(0, 0, 0);
+const GRAY = rgb(0.35, 0.35, 0.35);
+const RED = rgb(0.8, 0, 0);
+const RULE_GRAY = rgb(0.7, 0.7, 0.7);
+
+const FOOTER = 'Demo document from RxRecoup for a made-up pharmacy. Not for submission.';
+
+function money(amount: number): string {
   return `$${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-function formatDateMMDDYYYY(iso: string): string {
-  return format(new Date(iso), 'MM/dd/yyyy');
+function sum(claims: Claim[], field: 'mac_reimbursement' | 'acquisition_cost' | 'underwater_amount'): number {
+  return Math.round(claims.reduce((total, c) => total + c[field], 0) * 100) / 100;
 }
 
-function totalUnderwaterAmount(claims: Claim[]): number {
-  return Math.round(claims.reduce((sum, c) => sum + c.underwater_amount, 0) * 100) / 100;
+function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? '' : 's'}`;
 }
 
-// --- Humana Appeal (PDF — Fax to 855-381-1332) ---
+// --- PDF letter ---
 
-export async function generateHumanaAppeal(
-  claims: Claim[],
-  pharmacy: Pharmacy,
-  expedited = false
-): Promise<Uint8Array> {
-  const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
+interface Fonts {
+  regular: PDFFont;
+  bold: PDFFont;
+}
 
-  const PAGE_WIDTH = 612;
-  const PAGE_HEIGHT = 792;
-  const MARGIN = 60;
-  const LINE_HEIGHT = 16;
+interface TextStyle {
+  size?: number;
+  font?: PDFFont;
+  color?: ReturnType<typeof rgb>;
+}
 
-  // --- Page 1: Fax Cover Sheet ---
-  const coverPage = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+/** The built-in PDF fonts only cover basic Latin, so anything else becomes a question mark. */
+function printable(text: string): string {
+  return text.replace(/[^\x20-\x7E]/g, '?');
+}
+
+function fit(text: string, font: PDFFont, size: number, width: number): string {
+  let result = printable(text);
+  if (font.widthOfTextAtSize(result, size) <= width) return result;
+  while (font.widthOfTextAtSize(`${result}..`, size) > width) result = result.slice(0, -1);
+  return `${result}..`;
+}
+
+interface Column {
+  label: string;
+  left?: number; // offset from the margin, for text
+  right?: number; // offset from the margin, for right-aligned numbers
+  width: number;
+  value: (claim: Claim) => string;
+  color?: ReturnType<typeof rgb>;
+}
+
+const COLUMNS: Column[] = [
+  { label: 'Rx No.', left: 0, width: 45, value: (c) => c.rx_number },
+  { label: 'NDC', left: 48, width: 58, value: (c) => c.ndc },
+  { label: 'Drug', left: 110, width: 122, value: (c) => c.drug_name },
+  { label: 'Qty', right: 256, width: 24, value: (c) => String(c.quantity) },
+  { label: 'Fill date', left: 270, width: 48, value: (c) => formatDay(c.fill_date, 'MM/dd/yyyy') },
+  { label: 'Paid', right: 374, width: 50, value: (c) => money(c.mac_reimbursement) },
+  { label: 'Our cost', right: 433, width: 50, value: (c) => money(c.acquisition_cost) },
+  { label: 'Underpaid', right: 492, width: 50, value: (c) => money(c.underwater_amount), color: RED },
+];
+
+class Letter {
+  private page!: PDFPage;
+  private y = 0;
+
+  constructor(private doc: PDFDocument, private fonts: Fonts) {
+    this.newPage();
+  }
+
+  private newPage(): void {
+    this.page = this.doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+    this.y = PAGE_HEIGHT - MARGIN;
+  }
+
+  line(text = '', { size = 10, font = this.fonts.regular, color = BLACK }: TextStyle = {}): void {
+    if (text) this.page.drawText(fit(text, font, size, PAGE_WIDTH - 2 * MARGIN), { x: MARGIN, y: this.y, size, font, color });
+    this.y -= LINE;
+  }
+
+  private rule(): void {
+    this.page.drawLine({ start: { x: MARGIN, y: this.y }, end: { x: PAGE_WIDTH - MARGIN, y: this.y }, thickness: 0.5, color: RULE_GRAY });
+  }
+
+  private cell(column: Column, text: string, font: PDFFont, color: ReturnType<typeof rgb>): void {
+    const size = 8;
+    const shown = fit(text, font, size, column.width);
+    const x = MARGIN + (column.right === undefined ? column.left ?? 0 : column.right - font.widthOfTextAtSize(shown, size));
+    this.page.drawText(shown, { x, y: this.y, size, font, color });
+  }
+
+  private tableHeader(): void {
+    for (const column of COLUMNS) this.cell(column, column.label, this.fonts.bold, GRAY);
+    this.y -= 5;
+    this.rule();
+    this.y -= LINE - 3;
+  }
+
+  table(claims: Claim[]): void {
+    this.tableHeader();
+    for (const claim of claims) {
+      if (this.y < MARGIN + LINE) {
+        this.newPage();
+        this.tableHeader();
+      }
+      for (const column of COLUMNS) this.cell(column, column.value(claim), this.fonts.regular, column.color ?? BLACK);
+      this.y -= LINE;
+    }
+
+    // Keep the total and the sign-off together
+    if (this.y < MARGIN + SIGN_OFF_HEIGHT) this.newPage();
+    this.y += 6;
+    this.rule();
+    this.y -= LINE - 3;
+    const [paid, cost, underpaid] = COLUMNS.slice(-3) as [Column, Column, Column];
+    this.page.drawText('TOTAL', { x: MARGIN, y: this.y, size: 8, font: this.fonts.bold, color: BLACK });
+    this.cell(paid, money(sum(claims, 'mac_reimbursement')), this.fonts.bold, BLACK);
+    this.cell(cost, money(sum(claims, 'acquisition_cost')), this.fonts.bold, BLACK);
+    this.cell(underpaid, money(sum(claims, 'underwater_amount')), this.fonts.bold, RED);
+    this.y -= LINE * 2;
+  }
+}
+
+function writeLetter(doc: PDFDocument, fonts: Fonts, claims: Claim[], pharmacy: Pharmacy, pbmName: PBMName, addressee: string, asOf: string): void {
+  const rule = getSubmissionRequirements(pbmName, pharmacy.state);
+  const law = getStateLaw(pharmacy.state);
+  const { phone, fax, email, address } = pharmacy.contact_info;
+  const small = { size: 9, color: GRAY };
+  const letter = new Letter(doc, fonts);
+  const channel = { fax: 'Fax', email: 'Email', portal: 'Portal' }[rule.submission_method];
+  const binPcn = [...new Set(claims.map((c) => `${c.bin} / ${c.pcn}`))].join(', ');
+
+  letter.line(pharmacy.name, { size: 14, font: fonts.bold });
+  letter.line(`NPI ${pharmacy.npi} | NCPDP ${pharmacy.ncpdp} | ${address}`, small);
+  letter.line(`Phone ${phone} | Fax ${fax} | ${email}`, small);
+  letter.line();
+  letter.line(formatDay(asOf, 'MMMM d, yyyy'));
+  letter.line();
+  letter.line(addressee);
+  letter.line(`${channel}: ${rule.submission_target}`);
+  letter.line();
+  letter.line('RE: Maximum Allowable Cost (MAC) appeal', { size: 11, font: fonts.bold });
+  letter.line(`BIN / PCN: ${binPcn}`);
+  letter.line();
+  letter.line(`We are appealing the reimbursement on the ${plural(claims.length, 'claim')} below. Each was paid at less`);
+  letter.line(`than the drug cost us. The total underpaid is ${money(sum(claims, 'underwater_amount'))}.`);
+  letter.line();
+  letter.line('Please review the MAC price for each drug and adjust these claims.');
+  if (law) letter.line(`This appeal is filed under ${law.citation}.`);
+  letter.line();
+  letter.table(claims);
+  letter.line('Attachments: wholesale invoices for these fills (to be added by the pharmacy).');
+  letter.line();
+  letter.line('Sincerely,');
+  letter.line();
+  letter.line(pharmacy.name, { font: fonts.bold });
+}
+
+function addFaxCover(doc: PDFDocument, fonts: Fonts, claims: Claim[], pharmacy: Pharmacy, asOf: string): void {
+  const page = doc.insertPage(0, [PAGE_WIDTH, PAGE_HEIGHT]);
+  const rule = getSubmissionRequirements('Humana', pharmacy.state);
   let y = PAGE_HEIGHT - MARGIN;
 
-  const drawText = (text: string, x: number, yPos: number, size: number, f = font) => {
-    coverPage.drawText(text, { x, y: yPos, size, font: f, color: rgb(0, 0, 0) });
-  };
-
-  drawText('FAX COVER SHEET', MARGIN, y, 20, fontBold);
+  page.drawText('FAX COVER SHEET', { x: MARGIN, y, size: 20, font: fonts.bold });
   y -= 40;
 
-  drawText('TO:', MARGIN, y, 12, fontBold);
-  drawText('Humana Pharmacy Appeals', MARGIN + 40, y, 12);
-  y -= LINE_HEIGHT;
-  drawText('FAX:', MARGIN, y, 12, fontBold);
-  drawText('855-381-1332', MARGIN + 40, y, 12);
-  y -= LINE_HEIGHT * 2;
+  const field = (label: string, value: string, gap = LINE) => {
+    page.drawText(label, { x: MARGIN, y, size: 12, font: fonts.bold });
+    page.drawText(printable(value), { x: MARGIN + 60, y, size: 12, font: fonts.regular });
+    y -= gap;
+  };
+  field('TO:', 'Humana Pharmacy Pricing Review');
+  field('FAX:', rule.submission_target, LINE * 2);
+  field('FROM:', pharmacy.name);
+  field('NPI:', pharmacy.npi);
+  field('NCPDP:', pharmacy.ncpdp);
+  field('FAX:', pharmacy.contact_info.fax);
+  field('PHONE:', pharmacy.contact_info.phone, LINE * 2);
+  field('DATE:', formatDay(asOf, 'MM/dd/yyyy'));
+  field('PAGES:', `${doc.getPageCount()} including cover, plus invoices`);
+  field('RE:', `MAC appeal, ${plural(claims.length, 'claim')}`, LINE * 2);
 
-  drawText('FROM:', MARGIN, y, 12, fontBold);
-  drawText(pharmacy.name, MARGIN + 50, y, 12);
-  y -= LINE_HEIGHT;
-  drawText('NPI:', MARGIN, y, 12, fontBold);
-  drawText(pharmacy.npi, MARGIN + 50, y, 12);
-  y -= LINE_HEIGHT;
-  drawText('FAX:', MARGIN, y, 12, fontBold);
-  drawText(pharmacy.contact_info.fax, MARGIN + 50, y, 12);
-  y -= LINE_HEIGHT;
-  drawText('PHONE:', MARGIN, y, 12, fontBold);
-  drawText(pharmacy.contact_info.phone, MARGIN + 50, y, 12);
-  y -= LINE_HEIGHT * 2;
+  page.drawText('TOTAL UNDERPAID:', { x: MARGIN, y, size: 12, font: fonts.bold });
+  page.drawText(money(sum(claims, 'underwater_amount')), { x: MARGIN + 130, y, size: 14, font: fonts.bold });
 
-  drawText('DATE:', MARGIN, y, 12, fontBold);
-  drawText(format(new Date(), 'MM/dd/yyyy'), MARGIN + 50, y, 12);
-  y -= LINE_HEIGHT;
-  drawText('PAGES:', MARGIN, y, 12, fontBold);
-  drawText(`${1 + Math.ceil(claims.length / 15)} (including cover)`, MARGIN + 55, y, 12);
-  y -= LINE_HEIGHT;
-  drawText('RE:', MARGIN, y, 12, fontBold);
-  drawText(`MAC Appeal — ${claims.length} Claim(s)`, MARGIN + 50, y, 12);
-  y -= LINE_HEIGHT * 2;
-
-  if (expedited) {
-    drawText('[X] EXPEDITED APPEAL REQUESTED', MARGIN, y, 14, fontBold);
-    y -= LINE_HEIGHT * 2;
-  }
-
-  drawText('TOTAL AMOUNT IN DISPUTE:', MARGIN, y, 12, fontBold);
-  drawText(formatCurrency(totalUnderwaterAmount(claims)), MARGIN + 200, y, 14, fontBold);
-  y -= LINE_HEIGHT * 3;
-
-  // Confidentiality notice
-  coverPage.drawText(
-    'CONFIDENTIAL: This fax contains pharmacy claim information intended solely for the recipient.',
-    { x: MARGIN, y: MARGIN + 20, size: 8, font, color: rgb(0.4, 0.4, 0.4) }
-  );
-
-  // --- Page 2+: Appeal Letter + Claims Table ---
-  let claimIndex = 0;
-  while (claimIndex < claims.length) {
-    const page = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-    let py = PAGE_HEIGHT - MARGIN;
-
-    if (claimIndex === 0) {
-      // Header on first appeal page
-      page.drawText(pharmacy.name, { x: MARGIN, y: py, size: 14, font: fontBold, color: rgb(0, 0, 0) });
-      py -= LINE_HEIGHT;
-      page.drawText(`NPI: ${pharmacy.npi} | ${pharmacy.contact_info.address}`, {
-        x: MARGIN, y: py, size: 9, font, color: rgb(0.3, 0.3, 0.3),
-      });
-      py -= LINE_HEIGHT;
-      page.drawText(`Phone: ${pharmacy.contact_info.phone} | Fax: ${pharmacy.contact_info.fax}`, {
-        x: MARGIN, y: py, size: 9, font, color: rgb(0.3, 0.3, 0.3),
-      });
-      py -= LINE_HEIGHT * 2;
-
-      page.drawText(format(new Date(), 'MMMM d, yyyy'), { x: MARGIN, y: py, size: 10, font, color: rgb(0, 0, 0) });
-      py -= LINE_HEIGHT * 2;
-
-      page.drawText('Humana Pharmacy Appeals', { x: MARGIN, y: py, size: 10, font, color: rgb(0, 0, 0) });
-      py -= LINE_HEIGHT;
-      page.drawText('Fax: 855-381-1332', { x: MARGIN, y: py, size: 10, font, color: rgb(0, 0, 0) });
-      py -= LINE_HEIGHT * 2;
-
-      page.drawText('RE: Maximum Allowable Cost (MAC) Appeal', { x: MARGIN, y: py, size: 11, font: fontBold, color: rgb(0, 0, 0) });
-      py -= LINE_HEIGHT * 2;
-
-      const state = claims[0]?.state ?? 'our state';
-      const bodyLines = [
-        `Dear Humana Pharmacy Appeals Unit,`,
-        ``,
-        `Pursuant to ${state} MAC appeal law, we hereby appeal the below-cost reimbursements`,
-        `for the following ${claims.length} claim(s). Our acquisition costs exceed the MAC`,
-        `reimbursement amounts, resulting in a total loss of ${formatCurrency(totalUnderwaterAmount(claims))}.`,
-        ``,
-        `We request a review and adjustment of the MAC pricing for these claims.`,
-        `Supporting wholesale acquisition invoices are available upon request.`,
-        ``,
-      ];
-
-      for (const line of bodyLines) {
-        page.drawText(line, { x: MARGIN, y: py, size: 10, font, color: rgb(0, 0, 0) });
-        py -= LINE_HEIGHT;
-      }
-      py -= LINE_HEIGHT;
-    }
-
-    // Claims table header
-    const colX = { ndc: MARGIN, drug: MARGIN + 90, date: MARGIN + 230, reimb: MARGIN + 310, cost: MARGIN + 380, loss: MARGIN + 445 };
-    page.drawText('NDC', { x: colX.ndc, y: py, size: 8, font: fontBold, color: rgb(0.3, 0.3, 0.3) });
-    page.drawText('Drug Name', { x: colX.drug, y: py, size: 8, font: fontBold, color: rgb(0.3, 0.3, 0.3) });
-    page.drawText('Fill Date', { x: colX.date, y: py, size: 8, font: fontBold, color: rgb(0.3, 0.3, 0.3) });
-    page.drawText('Reimb.', { x: colX.reimb, y: py, size: 8, font: fontBold, color: rgb(0.3, 0.3, 0.3) });
-    page.drawText('Acq. Cost', { x: colX.cost, y: py, size: 8, font: fontBold, color: rgb(0.3, 0.3, 0.3) });
-    page.drawText('Loss', { x: colX.loss, y: py, size: 8, font: fontBold, color: rgb(0.3, 0.3, 0.3) });
-    py -= 4;
-    page.drawLine({ start: { x: MARGIN, y: py }, end: { x: PAGE_WIDTH - MARGIN, y: py }, thickness: 0.5, color: rgb(0.7, 0.7, 0.7) });
-    py -= LINE_HEIGHT;
-
-    // Claims rows
-    while (claimIndex < claims.length && py > MARGIN + 40) {
-      const claim = claims[claimIndex]!;
-      const drugTrunc = claim.drug_name.length > 22 ? claim.drug_name.substring(0, 20) + '..' : claim.drug_name;
-
-      page.drawText(claim.ndc, { x: colX.ndc, y: py, size: 8, font, color: rgb(0, 0, 0) });
-      page.drawText(drugTrunc, { x: colX.drug, y: py, size: 8, font, color: rgb(0, 0, 0) });
-      page.drawText(formatDateMMDDYYYY(claim.fill_date), { x: colX.date, y: py, size: 8, font, color: rgb(0, 0, 0) });
-      page.drawText(formatCurrency(claim.mac_reimbursement), { x: colX.reimb, y: py, size: 8, font, color: rgb(0, 0, 0) });
-      page.drawText(formatCurrency(claim.acquisition_cost), { x: colX.cost, y: py, size: 8, font, color: rgb(0, 0, 0) });
-      page.drawText(formatCurrency(claim.underwater_amount), { x: colX.loss, y: py, size: 8, font, color: rgb(0.8, 0, 0) });
-      py -= LINE_HEIGHT;
-      claimIndex++;
-    }
-
-    // Total on last page
-    if (claimIndex >= claims.length) {
-      py -= 4;
-      page.drawLine({ start: { x: MARGIN, y: py }, end: { x: PAGE_WIDTH - MARGIN, y: py }, thickness: 0.5, color: rgb(0.7, 0.7, 0.7) });
-      py -= LINE_HEIGHT;
-      page.drawText('TOTAL LOSS:', { x: colX.cost - 70, y: py, size: 9, font: fontBold, color: rgb(0, 0, 0) });
-      page.drawText(formatCurrency(totalUnderwaterAmount(claims)), { x: colX.loss, y: py, size: 9, font: fontBold, color: rgb(0.8, 0, 0) });
-
-      py -= LINE_HEIGHT * 3;
-      page.drawText('Respectfully submitted,', { x: MARGIN, y: py, size: 10, font, color: rgb(0, 0, 0) });
-      py -= LINE_HEIGHT * 2;
-      page.drawText(pharmacy.name, { x: MARGIN, y: py, size: 10, font: fontBold, color: rgb(0, 0, 0) });
-    }
-  }
-
-  const pdfBytes = await doc.save();
-  return new Uint8Array(pdfBytes);
+  page.drawText('CONFIDENTIAL: This fax contains pharmacy claim information intended solely for the recipient.', {
+    x: MARGIN, y: MARGIN + 20, size: 8, font: fonts.regular, color: GRAY,
+  });
 }
 
-// --- OptumRx Appeal (Excel — 18 Columns A-R) ---
+async function generateLetterPDF(claims: Claim[], pharmacy: Pharmacy, pbmName: Exclude<PBMName, 'OptumRx'>, asOf: string): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const fonts: Fonts = {
+    regular: await doc.embedFont(StandardFonts.Helvetica),
+    bold: await doc.embedFont(StandardFonts.HelveticaBold),
+  };
+  const addressee = {
+    'Humana': 'Humana Pharmacy Pricing Review',
+    'Prime Therapeutics': 'Prime Therapeutics, MAC Appeals',
+    'CVS Caremark': 'CVS Caremark, MAC paid claim appeals',
+    'Express Scripts': 'Express Scripts, MAC Department',
+  }[pbmName];
 
-export async function generateOptumRxAppeal(
-  claims: Claim[],
-  pharmacy: Pharmacy
-): Promise<Uint8Array> {
+  writeLetter(doc, fonts, claims, pharmacy, pbmName, addressee, asOf);
+  if (pbmName === 'Humana') addFaxCover(doc, fonts, claims, pharmacy, asOf);
+
+  const pages = doc.getPages();
+  pages.forEach((page, i) => {
+    page.drawText(`${FOOTER} Page ${i + 1} of ${pages.length}.`, { x: MARGIN, y: 32, size: 7, font: fonts.regular, color: GRAY });
+  });
+  return doc.save();
+}
+
+// --- OptumRx Excel ---
+
+// Field names, order and first data row follow OptumRx's MAC Reimbursement Review Form, revised March 25, 2026.
+const OPTUM_FIELDS = [
+  'BIN', 'PCN', 'Carrier ID', 'NCPDP', 'RX Number', 'Filled Date', 'NDC 11', 'Compound Y/N', 'Reason for Review',
+  'Notes', 'Provider per unit drug acquisition cost 1', 'Provider per unit drug acquisition cost 2',
+  'Net Purchase Price of Drug', 'Total Reimbursement', 'Drug Name', 'Drug Strength', 'Attestation (Louisiana)', 'Internal use only',
+];
+const OPTUM_FIELD_ROW = 9;
+const OPTUM_FIRST_DATA_ROW = 13;
+
+/** Excel stores dates without a time zone; UTC midnight keeps the calendar day. */
+function excelDate(day: string): Date {
+  return new Date(`${day}T00:00:00Z`);
+}
+
+async function generateOptumRxAppeal(claims: Claim[], pharmacy: Pharmacy): Promise<Uint8Array> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'RxRecoup';
-  workbook.created = new Date();
 
-  const sheet = workbook.addWorksheet('MAC Appeal');
+  const form = workbook.addWorksheet('OptumRx Appeals Template');
+  form.getCell('A1').value = 'MAC appeal rows for OptumRx';
+  form.getCell('A1').font = { bold: true, size: 14 };
+  form.getCell('A2').value = 'Columns A to R match the OptumRx form revised March 25, 2026. OptumRx only accepts its own file, so paste row 13 and below into it.';
+  form.getCell('A3').value = FOOTER;
 
-  // Column definitions (A–R)
-  sheet.columns = [
-    { header: 'Pharmacy NPI', key: 'npi', width: 14 },
-    { header: 'Pharmacy Name', key: 'pharmacy_name', width: 22 },
-    { header: 'NDC', key: 'ndc', width: 14 },
-    { header: 'Drug Name', key: 'drug_name', width: 26 },
+  const fields = form.getRow(OPTUM_FIELD_ROW);
+  fields.values = OPTUM_FIELDS;
+  fields.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  fields.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  fields.height = 48;
+  for (let i = 1; i <= OPTUM_FIELDS.length; i++) {
+    fields.getCell(i).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF003087' } };
+    form.getColumn(i).width = 15;
+  }
+  form.getColumn(9).width = 24;
+  form.getColumn(10).width = 30;
+  form.getColumn(15).width = 28;
+
+  claims.forEach((claim, i) => {
+    const row = form.getRow(OPTUM_FIRST_DATA_ROW + i);
+    row.values = [
+      claim.bin.padStart(6, '0'),
+      claim.pcn,
+      null,
+      pharmacy.ncpdp,
+      claim.rx_number.padStart(12, '0'),
+      excelDate(claim.fill_date),
+      claim.ndc,
+      null,
+      'MAC Unit is below cost',
+      pharmacy.state === 'TN' ? 'ADD WHOLESALER NAME (required in TN)' : null,
+      Math.round((claim.acquisition_cost / claim.quantity) * 10000) / 10000,
+      null,
+      null,
+      claim.mac_reimbursement,
+      claim.drug_name,
+    ];
+    row.getCell(6).numFmt = 'mm/dd/yyyy';
+    row.getCell(11).numFmt = '$#,##0.0000';
+    row.getCell(14).numFmt = '$#,##0.00';
+  });
+  form.views = [{ state: 'frozen', ySplit: OPTUM_FIELD_ROW }];
+
+  // OptumRx's form has no total, so the pharmacy gets one on a second sheet
+  const totals = workbook.addWorksheet('Totals');
+  totals.columns = [
+    { header: 'Rx Number', key: 'rx', width: 14 },
+    { header: 'Drug', key: 'drug', width: 30 },
     { header: 'Quantity', key: 'quantity', width: 10 },
-    { header: 'Fill Date', key: 'fill_date', width: 14 },
-    { header: 'Rx Number', key: 'rx_number', width: 14 },
-    { header: 'BIN', key: 'bin', width: 10 },
-    { header: 'PCN', key: 'pcn', width: 12 },
-    { header: 'Group Number', key: 'group_number', width: 14 },
-    { header: 'Member ID', key: 'member_id', width: 14 },
-    { header: 'MAC Reimbursement', key: 'mac_reimbursement', width: 18 },
-    { header: 'Acquisition Cost', key: 'acquisition_cost', width: 16 },
-    { header: 'Difference', key: 'difference', width: 14 },
-    { header: 'Invoice Date', key: 'invoice_date', width: 14 },
-    { header: 'Invoice Number', key: 'invoice_number', width: 16 },
-    { header: 'Wholesaler Name', key: 'wholesaler_name', width: 18 },
-    { header: 'Notes', key: 'notes', width: 30 },
+    { header: 'Fill Date', key: 'fill', width: 13, style: { numFmt: 'mm/dd/yyyy' } },
+    { header: 'Paid', key: 'paid', width: 13, style: { numFmt: '$#,##0.00' } },
+    { header: 'Our Cost', key: 'cost', width: 13, style: { numFmt: '$#,##0.00' } },
+    { header: 'Underpaid', key: 'underpaid', width: 13, style: { numFmt: '$#,##0.00' } },
   ];
-
-  // Header row styling — OptumRx blue (#003087)
-  const headerRow = sheet.getRow(1);
-  headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 };
-  headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF003087' } };
-  headerRow.alignment = { horizontal: 'center', vertical: 'middle' };
-  headerRow.height = 24;
-
-  // Data rows
-  for (const claim of claims) {
-    const rule = getSubmissionRequirements(claim.pbm_name, claim.state);
-    const isStateException = rule.state === 'AR' || rule.state === 'TN';
-
-    const row = sheet.addRow({
-      npi: pharmacy.npi,
-      pharmacy_name: pharmacy.name,
-      ndc: claim.ndc,
-      drug_name: claim.drug_name,
-      quantity: claim.quantity,
-      fill_date: formatDateMMDDYYYY(claim.fill_date),
-      rx_number: claim.id.substring(0, 12),
-      bin: claim.bin,
-      pcn: claim.pcn,
-      group_number: claim.group_number,
-      member_id: claim.member_id,
-      mac_reimbursement: claim.mac_reimbursement,
-      acquisition_cost: claim.acquisition_cost,
-      difference: claim.underwater_amount,
-      invoice_date: formatDateMMDDYYYY(claim.fill_date),
-      invoice_number: `INV-${format(new Date(claim.fill_date), 'yyyyMMdd')}`,
-      wholesaler_name: 'McKesson',
-      notes: isStateException ? `Submit via email to ${rule.submission_target}` : '',
+  totals.getRow(1).font = { bold: true };
+  for (const c of claims) {
+    totals.addRow({
+      rx: c.rx_number, drug: c.drug_name, quantity: c.quantity, fill: excelDate(c.fill_date),
+      paid: c.mac_reimbursement, cost: c.acquisition_cost, underpaid: c.underwater_amount,
     });
-
-    row.font = { size: 10 };
-    row.alignment = { vertical: 'middle' };
   }
+  const last = claims.length + 1;
+  const total = (column: string, result: number) => ({ formula: `SUM(${column}2:${column}${last})`, result });
+  totals.addRow({
+    rx: 'TOTAL',
+    paid: total('E', sum(claims, 'mac_reimbursement')),
+    cost: total('F', sum(claims, 'acquisition_cost')),
+    underpaid: total('G', sum(claims, 'underwater_amount')),
+  }).font = { bold: true };
 
-  // Currency format for columns L, M, N (mac_reimbursement, acquisition_cost, difference)
-  sheet.getColumn('mac_reimbursement').numFmt = '$#,##0.00';
-  sheet.getColumn('acquisition_cost').numFmt = '$#,##0.00';
-  sheet.getColumn('difference').numFmt = '$#,##0.00';
-
-  // Date format for columns F, O (fill_date, invoice_date)
-  sheet.getColumn('fill_date').numFmt = 'MM/DD/YYYY';
-  sheet.getColumn('invoice_date').numFmt = 'MM/DD/YYYY';
-
-  // Freeze header row
-  sheet.views = [{ state: 'frozen', ySplit: 1, xSplit: 0, activeCell: 'A2' }];
-
-  const buffer = await workbook.xlsx.writeBuffer();
-  return new Uint8Array(buffer as ArrayBuffer);
+  return new Uint8Array(await workbook.xlsx.writeBuffer());
 }
 
-// --- Prime Therapeutics Appeal (PDF — Professional Letter) ---
-
-export async function generatePrimeAppeal(
-  claims: Claim[],
-  pharmacy: Pharmacy
-): Promise<Uint8Array> {
-  const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
-
-  const PAGE_WIDTH = 612;
-  const PAGE_HEIGHT = 792;
-  const MARGIN = 60;
-  const LINE_HEIGHT = 16;
-
-  let claimIndex = 0;
-  let isFirstPage = true;
-
-  while (claimIndex < claims.length || isFirstPage) {
-    const page = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-    let py = PAGE_HEIGHT - MARGIN;
-
-    if (isFirstPage) {
-      // Pharmacy letterhead
-      page.drawText(pharmacy.name, { x: MARGIN, y: py, size: 14, font: fontBold, color: rgb(0, 0, 0) });
-      py -= LINE_HEIGHT;
-      page.drawText(`NPI: ${pharmacy.npi} | ${pharmacy.contact_info.address}`, {
-        x: MARGIN, y: py, size: 9, font, color: rgb(0.3, 0.3, 0.3),
-      });
-      py -= LINE_HEIGHT;
-      page.drawText(`Phone: ${pharmacy.contact_info.phone} | Email: ${pharmacy.contact_info.email}`, {
-        x: MARGIN, y: py, size: 9, font, color: rgb(0.3, 0.3, 0.3),
-      });
-      py -= LINE_HEIGHT * 2;
-
-      // Date
-      page.drawText(format(new Date(), 'MMMM d, yyyy'), { x: MARGIN, y: py, size: 10, font, color: rgb(0, 0, 0) });
-      py -= LINE_HEIGHT * 2;
-
-      // Recipient
-      page.drawText('Prime Therapeutics LLC', { x: MARGIN, y: py, size: 10, font, color: rgb(0, 0, 0) });
-      py -= LINE_HEIGHT;
-      page.drawText('MAC Appeals Department', { x: MARGIN, y: py, size: 10, font, color: rgb(0, 0, 0) });
-      py -= LINE_HEIGHT;
-      page.drawText('Email: macappeals@primetherapeutics.com', { x: MARGIN, y: py, size: 10, font, color: rgb(0, 0, 0) });
-      py -= LINE_HEIGHT * 2;
-
-      // Subject
-      page.drawText('RE: Maximum Allowable Cost (MAC) Appeal', { x: MARGIN, y: py, size: 11, font: fontBold, color: rgb(0, 0, 0) });
-      py -= LINE_HEIGHT * 2;
-
-      // Body
-      const state = claims[0]?.state ?? 'our state';
-      const bodyLines = [
-        'Dear MAC Appeals Department,',
-        '',
-        `Pursuant to ${state} MAC appeal law and Prime Therapeutics MAC appeal policy, we`,
-        `hereby submit this appeal for ${claims.length} claim(s) where our acquisition cost`,
-        `exceeds the Maximum Allowable Cost (MAC) reimbursement.`,
-        '',
-        `The total amount in dispute is ${formatCurrency(totalUnderwaterAmount(claims))}. We have verified`,
-        'these acquisition costs against our most recent wholesale invoices and confirm',
-        'that the drugs listed below cannot be acquired at or below the current MAC rate.',
-        '',
-        'We respectfully request a pricing review and adjustment for the following claims:',
-        '',
-      ];
-
-      for (const line of bodyLines) {
-        page.drawText(line, { x: MARGIN, y: py, size: 10, font, color: rgb(0, 0, 0) });
-        py -= LINE_HEIGHT;
-      }
-
-      isFirstPage = false;
-    }
-
-    // Claims table header
-    const colX = { ndc: MARGIN, drug: MARGIN + 90, date: MARGIN + 230, reimb: MARGIN + 310, cost: MARGIN + 380, loss: MARGIN + 445 };
-    page.drawText('NDC', { x: colX.ndc, y: py, size: 8, font: fontBold, color: rgb(0.3, 0.3, 0.3) });
-    page.drawText('Drug Name', { x: colX.drug, y: py, size: 8, font: fontBold, color: rgb(0.3, 0.3, 0.3) });
-    page.drawText('Fill Date', { x: colX.date, y: py, size: 8, font: fontBold, color: rgb(0.3, 0.3, 0.3) });
-    page.drawText('Reimb.', { x: colX.reimb, y: py, size: 8, font: fontBold, color: rgb(0.3, 0.3, 0.3) });
-    page.drawText('Acq. Cost', { x: colX.cost, y: py, size: 8, font: fontBold, color: rgb(0.3, 0.3, 0.3) });
-    page.drawText('Loss', { x: colX.loss, y: py, size: 8, font: fontBold, color: rgb(0.3, 0.3, 0.3) });
-    py -= 4;
-    page.drawLine({ start: { x: MARGIN, y: py }, end: { x: PAGE_WIDTH - MARGIN, y: py }, thickness: 0.5, color: rgb(0.7, 0.7, 0.7) });
-    py -= LINE_HEIGHT;
-
-    while (claimIndex < claims.length && py > MARGIN + 60) {
-      const claim = claims[claimIndex]!;
-      const drugTrunc = claim.drug_name.length > 22 ? claim.drug_name.substring(0, 20) + '..' : claim.drug_name;
-
-      page.drawText(claim.ndc, { x: colX.ndc, y: py, size: 8, font, color: rgb(0, 0, 0) });
-      page.drawText(drugTrunc, { x: colX.drug, y: py, size: 8, font, color: rgb(0, 0, 0) });
-      page.drawText(formatDateMMDDYYYY(claim.fill_date), { x: colX.date, y: py, size: 8, font, color: rgb(0, 0, 0) });
-      page.drawText(formatCurrency(claim.mac_reimbursement), { x: colX.reimb, y: py, size: 8, font, color: rgb(0, 0, 0) });
-      page.drawText(formatCurrency(claim.acquisition_cost), { x: colX.cost, y: py, size: 8, font, color: rgb(0, 0, 0) });
-      page.drawText(formatCurrency(claim.underwater_amount), { x: colX.loss, y: py, size: 8, font, color: rgb(0.8, 0, 0) });
-      py -= LINE_HEIGHT;
-      claimIndex++;
-    }
-
-    // Totals + signature on last page
-    if (claimIndex >= claims.length) {
-      py -= 4;
-      page.drawLine({ start: { x: MARGIN, y: py }, end: { x: PAGE_WIDTH - MARGIN, y: py }, thickness: 0.5, color: rgb(0.7, 0.7, 0.7) });
-      py -= LINE_HEIGHT;
-      page.drawText('TOTAL:', { x: colX.cost - 50, y: py, size: 9, font: fontBold, color: rgb(0, 0, 0) });
-      page.drawText(formatCurrency(totalUnderwaterAmount(claims)), { x: colX.loss, y: py, size: 9, font: fontBold, color: rgb(0.8, 0, 0) });
-      py -= LINE_HEIGHT * 3;
-
-      page.drawText('Wholesale acquisition invoices are available upon request.', {
-        x: MARGIN, y: py, size: 10, font, color: rgb(0, 0, 0),
-      });
-      py -= LINE_HEIGHT * 2;
-      page.drawText('Thank you for your prompt attention to this matter.', {
-        x: MARGIN, y: py, size: 10, font, color: rgb(0, 0, 0),
-      });
-      py -= LINE_HEIGHT * 3;
-      page.drawText('Sincerely,', { x: MARGIN, y: py, size: 10, font, color: rgb(0, 0, 0) });
-      py -= LINE_HEIGHT * 2;
-      page.drawText(pharmacy.name, { x: MARGIN, y: py, size: 10, font: fontBold, color: rgb(0, 0, 0) });
-      py -= LINE_HEIGHT;
-      page.drawText(`NPI: ${pharmacy.npi}`, { x: MARGIN, y: py, size: 9, font, color: rgb(0.3, 0.3, 0.3) });
-    }
-  }
-
-  const pdfBytes = await doc.save();
-  return new Uint8Array(pdfBytes);
-}
-
-// --- Generic Appeal Letter (CVS Caremark, Express Scripts) ---
-
-export async function generateGenericAppeal(
-  claims: Claim[],
-  pharmacy: Pharmacy,
-  pbmName: PBMName
-): Promise<Uint8Array> {
-  const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
-
-  const PAGE_WIDTH = 612;
-  const PAGE_HEIGHT = 792;
-  const MARGIN = 60;
-  const LINE_HEIGHT = 16;
-
-  const rule = getSubmissionRequirements(pbmName, claims[0]?.state ?? '');
-
-  let claimIndex = 0;
-  let isFirstPage = true;
-
-  while (claimIndex < claims.length || isFirstPage) {
-    const page = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-    let py = PAGE_HEIGHT - MARGIN;
-
-    if (isFirstPage) {
-      page.drawText(pharmacy.name, { x: MARGIN, y: py, size: 14, font: fontBold, color: rgb(0, 0, 0) });
-      py -= LINE_HEIGHT;
-      page.drawText(`NPI: ${pharmacy.npi} | ${pharmacy.contact_info.address}`, {
-        x: MARGIN, y: py, size: 9, font, color: rgb(0.3, 0.3, 0.3),
-      });
-      py -= LINE_HEIGHT * 2;
-
-      page.drawText(format(new Date(), 'MMMM d, yyyy'), { x: MARGIN, y: py, size: 10, font, color: rgb(0, 0, 0) });
-      py -= LINE_HEIGHT * 2;
-
-      page.drawText(`${pbmName} — MAC Appeals`, { x: MARGIN, y: py, size: 10, font, color: rgb(0, 0, 0) });
-      py -= LINE_HEIGHT;
-
-      const targetLabel = rule.submission_method === 'fax' ? 'Fax' : rule.submission_method === 'email' ? 'Email' : 'Portal';
-      page.drawText(`${targetLabel}: ${rule.submission_target}`, { x: MARGIN, y: py, size: 10, font, color: rgb(0, 0, 0) });
-      py -= LINE_HEIGHT * 2;
-
-      page.drawText('RE: Maximum Allowable Cost (MAC) Appeal', { x: MARGIN, y: py, size: 11, font: fontBold, color: rgb(0, 0, 0) });
-      py -= LINE_HEIGHT * 2;
-
-      const state = claims[0]?.state ?? 'our state';
-      const bodyLines = [
-        `Dear ${pbmName} MAC Appeals Department,`,
-        '',
-        `Pursuant to ${state} MAC appeal regulations, we submit this appeal for`,
-        `${claims.length} claim(s) totaling ${formatCurrency(totalUnderwaterAmount(claims))} in below-cost reimbursements.`,
-        '',
-        'We request a pricing review and adjustment for the following claims:',
-        '',
-      ];
-
-      for (const line of bodyLines) {
-        page.drawText(line, { x: MARGIN, y: py, size: 10, font, color: rgb(0, 0, 0) });
-        py -= LINE_HEIGHT;
-      }
-
-      isFirstPage = false;
-    }
-
-    // Table header
-    const colX = { ndc: MARGIN, drug: MARGIN + 90, date: MARGIN + 230, reimb: MARGIN + 310, cost: MARGIN + 380, loss: MARGIN + 445 };
-    page.drawText('NDC', { x: colX.ndc, y: py, size: 8, font: fontBold, color: rgb(0.3, 0.3, 0.3) });
-    page.drawText('Drug Name', { x: colX.drug, y: py, size: 8, font: fontBold, color: rgb(0.3, 0.3, 0.3) });
-    page.drawText('Fill Date', { x: colX.date, y: py, size: 8, font: fontBold, color: rgb(0.3, 0.3, 0.3) });
-    page.drawText('Reimb.', { x: colX.reimb, y: py, size: 8, font: fontBold, color: rgb(0.3, 0.3, 0.3) });
-    page.drawText('Acq. Cost', { x: colX.cost, y: py, size: 8, font: fontBold, color: rgb(0.3, 0.3, 0.3) });
-    page.drawText('Loss', { x: colX.loss, y: py, size: 8, font: fontBold, color: rgb(0.3, 0.3, 0.3) });
-    py -= 4;
-    page.drawLine({ start: { x: MARGIN, y: py }, end: { x: PAGE_WIDTH - MARGIN, y: py }, thickness: 0.5, color: rgb(0.7, 0.7, 0.7) });
-    py -= LINE_HEIGHT;
-
-    while (claimIndex < claims.length && py > MARGIN + 60) {
-      const claim = claims[claimIndex]!;
-      const drugTrunc = claim.drug_name.length > 22 ? claim.drug_name.substring(0, 20) + '..' : claim.drug_name;
-
-      page.drawText(claim.ndc, { x: colX.ndc, y: py, size: 8, font, color: rgb(0, 0, 0) });
-      page.drawText(drugTrunc, { x: colX.drug, y: py, size: 8, font, color: rgb(0, 0, 0) });
-      page.drawText(formatDateMMDDYYYY(claim.fill_date), { x: colX.date, y: py, size: 8, font, color: rgb(0, 0, 0) });
-      page.drawText(formatCurrency(claim.mac_reimbursement), { x: colX.reimb, y: py, size: 8, font, color: rgb(0, 0, 0) });
-      page.drawText(formatCurrency(claim.acquisition_cost), { x: colX.cost, y: py, size: 8, font, color: rgb(0, 0, 0) });
-      page.drawText(formatCurrency(claim.underwater_amount), { x: colX.loss, y: py, size: 8, font, color: rgb(0.8, 0, 0) });
-      py -= LINE_HEIGHT;
-      claimIndex++;
-    }
-
-    if (claimIndex >= claims.length) {
-      py -= 4;
-      page.drawLine({ start: { x: MARGIN, y: py }, end: { x: PAGE_WIDTH - MARGIN, y: py }, thickness: 0.5, color: rgb(0.7, 0.7, 0.7) });
-      py -= LINE_HEIGHT;
-      page.drawText('TOTAL:', { x: colX.cost - 50, y: py, size: 9, font: fontBold, color: rgb(0, 0, 0) });
-      page.drawText(formatCurrency(totalUnderwaterAmount(claims)), { x: colX.loss, y: py, size: 9, font: fontBold, color: rgb(0.8, 0, 0) });
-      py -= LINE_HEIGHT * 3;
-      page.drawText('Sincerely,', { x: MARGIN, y: py, size: 10, font, color: rgb(0, 0, 0) });
-      py -= LINE_HEIGHT * 2;
-      page.drawText(pharmacy.name, { x: MARGIN, y: py, size: 10, font: fontBold, color: rgb(0, 0, 0) });
-    }
-  }
-
-  const pdfBytes = await doc.save();
-  return new Uint8Array(pdfBytes);
-}
-
-// --- Router: Pick the right generator by PBM ---
+// --- Entry point ---
 
 export async function generateAppealDocument(
   claims: Claim[],
   pharmacy: Pharmacy,
-  pbmName: PBMName
+  pbmName: PBMName,
+  asOf: string
 ): Promise<{ bytes: Uint8Array; filename: string; contentType: string }> {
-  if (claims.length === 0) {
-    throw new Error('No claims provided for appeal generation');
-  }
+  if (claims.length === 0) throw new Error('No claims provided for appeal generation');
+  const name = `rxrecoup-${pbmName.toLowerCase().replace(/\s+/g, '-')}-appeal-${asOf}`;
 
-  const dateStr = format(new Date(), 'yyyy-MM-dd');
-
-  switch (pbmName) {
-    case 'Humana': {
-      const bytes = await generateHumanaAppeal(claims, pharmacy);
-      return { bytes, filename: `rxrecoup-humana-appeal-${dateStr}.pdf`, contentType: 'application/pdf' };
-    }
-    case 'OptumRx': {
-      const bytes = await generateOptumRxAppeal(claims, pharmacy);
-      return { bytes, filename: `rxrecoup-optumrx-appeal-${dateStr}.xlsx`, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
-    }
-    case 'Prime Therapeutics': {
-      const bytes = await generatePrimeAppeal(claims, pharmacy);
-      return { bytes, filename: `rxrecoup-prime-appeal-${dateStr}.pdf`, contentType: 'application/pdf' };
-    }
-    case 'CVS Caremark':
-    case 'Express Scripts': {
-      const bytes = await generateGenericAppeal(claims, pharmacy, pbmName);
-      const slug = pbmName.toLowerCase().replace(/\s+/g, '-');
-      return { bytes, filename: `rxrecoup-${slug}-appeal-${dateStr}.pdf`, contentType: 'application/pdf' };
-    }
+  if (pbmName === 'OptumRx') {
+    return {
+      bytes: await generateOptumRxAppeal(claims, pharmacy),
+      filename: `${name}.xlsx`,
+      contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    };
   }
+  return { bytes: await generateLetterPDF(claims, pharmacy, pbmName, asOf), filename: `${name}.pdf`, contentType: 'application/pdf' };
 }

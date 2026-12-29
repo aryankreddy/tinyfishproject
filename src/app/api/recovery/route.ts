@@ -1,36 +1,32 @@
 import { NextResponse } from 'next/server';
-import { readFileSync } from 'fs';
-import { join } from 'path';
 import dataStore from '@/lib/data-store';
-import type { RecoveryMetrics } from '@/types';
+import { getAllPBMNames } from '@/lib/pbm-rules';
+import type { ApiResponse, PBMName, PBMRecoveryMetrics, RecoveryMetrics } from '@/types';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(): Promise<NextResponse> {
-  try {
-    const seedPath = join(process.cwd(), 'public', 'sample-data', 'synthetic-recovery.json');
-    const seedData = JSON.parse(readFileSync(seedPath, 'utf-8')) as RecoveryMetrics;
+const cents = (amount: number) => Math.round(amount * 100) / 100;
 
-    const liveSummary = dataStore.getSummary();
+// GET: every figure is added up from the stored claims and appeals. `data` is null until claims are loaded.
+export async function GET(): Promise<NextResponse<ApiResponse<RecoveryMetrics>>> {
+  const underpaid = dataStore.getClaims({ underwater_only: true });
+  if (underpaid.length === 0) return NextResponse.json({ data: null, error: null });
 
-    // If store has live data, blend: use live totals for claims counts, seed for recovered amounts
-    if (liveSummary.total > 0) {
-      const metrics: RecoveryMetrics = {
-        total_analyzed: liveSummary.total,
-        underwater_identified: liveSummary.underwater_count,
-        total_recoverable_amount: liveSummary.total_recoverable,
-        total_recovered_amount: seedData.total_recovered_amount,
-        appeals_pending: seedData.appeals_pending,
-        appeals_approved: seedData.appeals_approved,
-        recovery_by_pbm: seedData.recovery_by_pbm,
-      };
-      return NextResponse.json({ data: metrics, error: null });
-    }
+  const appeals = dataStore.getAppeals();
+  const byPBM = Object.fromEntries(getAllPBMNames().map((pbm): [PBMName, PBMRecoveryMetrics] => [pbm, {
+    underpaid: cents(underpaid.filter((c) => c.pbm_name === pbm).reduce((sum, c) => sum + c.underwater_amount, 0)),
+    recovered: cents(appeals.filter((a) => a.pbm_name === pbm).reduce((sum, a) => sum + (a.recovery_amount ?? 0), 0)),
+  }])) as Record<PBMName, PBMRecoveryMetrics>;
 
-    // Fall back entirely to seed data when store is empty
-    return NextResponse.json({ data: seedData, error: null });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to load recovery metrics';
-    return NextResponse.json({ data: null, error: message }, { status: 500 });
-  }
+  return NextResponse.json({
+    data: {
+      underpaid_claims: underpaid.length,
+      total_underpaid: cents(underpaid.reduce((sum, c) => sum + c.underwater_amount, 0)),
+      total_recovered: cents(appeals.reduce((sum, a) => sum + (a.recovery_amount ?? 0), 0)),
+      appeals_waiting: appeals.filter((a) => a.status === 'submitted' || a.status === 'pending').length,
+      appeals_approved: appeals.filter((a) => a.status === 'approved').length,
+      by_pbm: byPBM,
+    },
+    error: null,
+  });
 }

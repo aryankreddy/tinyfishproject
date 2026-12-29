@@ -1,220 +1,183 @@
 // =============================================================================
-// PBM Rules Engine — Deadlines, submission methods, and state exceptions
-// Source of truth for all PBM-specific appeal requirements
+// Insurer rules: how each plan takes a price appeal, by when, and where that
+// was read. Anything without a source is null or listed in `unverified`.
+// All links were opened and read on the date in CHECKED.
 // =============================================================================
 
-import type { PBMName, PBMRule, Claim, DeadlineType, SubmissionMethod, TemplateFormat } from '@/types';
+import type { Claim, DeadlineType, PBMName, PBMRule, RuleSource } from '@/types';
+import { addToDay, daysUntil } from '@/lib/dates';
 
-// --- Static Rules Database ---
+const CHECKED = '2026-12-29';
 
-interface PBMRuleConfig {
-  pbm_name: PBMName;
-  default: {
-    submission_method: SubmissionMethod;
-    submission_target: string;
-    template_format: TemplateFormat;
-    deadline_days: number;
-    deadline_type: DeadlineType;
-    required_fields: string[];
-    notes: string;
-  };
-  state_overrides?: Record<string, {
-    submission_method: SubmissionMethod;
-    submission_target: string;
-    notes: string;
-  }>;
+function source(label: string, url: string, supports: string): RuleSource {
+  return { label, url, supports, checked: CHECKED };
 }
 
-const PBM_RULES_DB: Record<PBMName, PBMRuleConfig> = {
+const MISSISSIPPI_ROSTER_URL =
+  'https://www.mbp.ms.gov/sites/default/files/inline-images/PBM%20CONTACT%20INFORMATION%20FOR%20REIMBURSEMENT%20APPEALS_1.pdf';
+
+function mississippiRoster(supports: string): RuleSource {
+  return source('Mississippi Board of Pharmacy, PBM appeal contacts (updated Mar 17, 2026)', MISSISSIPPI_ROSTER_URL, supports);
+}
+
+interface Deadline {
+  days: number;
+  type: DeadlineType;
+}
+
+type InsurerRule = Pick<
+  PBMRule,
+  'submission_method' | 'submission_target' | 'other_channels' | 'template_format' | 'applies_to' | 'notes' | 'unverified' | 'sources'
+> & { deadline: Deadline | null; deadline_note: string };
+
+const INSURER_RULES: Record<PBMName, InsurerRule> = {
   'OptumRx': {
-    pbm_name: 'OptumRx',
-    default: {
-      submission_method: 'portal',
-      submission_target: 'https://business.optumrx.com',
-      template_format: 'excel',
-      deadline_days: 30,
-      deadline_type: 'business_days',
-      required_fields: [
-        'Pharmacy NPI', 'Pharmacy Name', 'NDC', 'Drug Name', 'Quantity',
-        'Fill Date', 'Rx Number', 'BIN', 'PCN', 'Group Number',
-        'Member ID', 'MAC Reimbursement', 'Acquisition Cost', 'Difference',
-        'Invoice Date', 'Invoice Number', 'Wholesaler Name', 'Notes',
-      ],
-      notes: 'Excel template upload via OptumID portal. 18 columns A-R. One review per claim — final and non-reviewable. Template must be exact format.',
-    },
-    state_overrides: {
-      'AR': {
-        submission_method: 'email',
-        submission_target: 'MAC@Optum.com',
-        notes: 'Arkansas state exception — submit via email to MAC@Optum.com instead of portal.',
-      },
-      'TN': {
-        submission_method: 'email',
-        submission_target: 'MAC@Optum.com',
-        notes: 'Tennessee state exception — submit via email to MAC@Optum.com instead of portal.',
-      },
-    },
+    submission_method: 'portal',
+    submission_target: 'https://professionals.optumrx.com',
+    other_channels: [],
+    template_format: 'excel',
+    deadline: { days: 30, type: 'calendar_days' },
+    deadline_note: '30 days from the fill date, unless state law sets another period.',
+    applies_to: 'All states, with extra fields for some. OptumRx only reviews its own spreadsheet, and reviews each claim once.',
+    notes: 'Sign in with an OptumID and upload the spreadsheet. Tennessee also needs the wholesaler name in column J, and invoices can be emailed to MAC@Optum.com.',
+    unverified: ['OptumRx says "30 days" without saying calendar or business. The app uses calendar days, the shorter reading.'],
+    sources: [
+      source('OptumRx MAC Appeal Submission Guide and FAQ', 'https://business.optum.com/en/support/professionalrx-resources/appeals-submission-guide.html', 'Deadline, portal, one review per claim, state fields'),
+      source('OptumRx MAC Reimbursement Review Form (revised Mar 25, 2026)', 'https://business.optum.com/content/dam/noindex-resources/business/support-documents/manuals-guides/mac-appeal-submission-032526.xlsx', 'Columns A to R'),
+    ],
   },
 
   'Humana': {
-    pbm_name: 'Humana',
-    default: {
-      submission_method: 'fax',
-      submission_target: '855-381-1332',
-      template_format: 'pdf',
-      deadline_days: 180,
-      deadline_type: 'calendar_days',
-      required_fields: [
-        'Pharmacy NPI', 'Pharmacy Name', 'NDC', 'Drug Name', 'Quantity',
-        'Fill Date', 'MAC Reimbursement', 'Acquisition Cost', 'Wholesale Invoice',
-      ],
-      notes: 'Fax only to 855-381-1332. Expedited appeals: download form, check expedited box, fax. Mail alternative: Humana Expedited Appeals Unit, PO Box 14165, Lexington KY 40512-4165.',
-    },
+    submission_method: 'fax',
+    submission_target: '855-381-1332',
+    other_channels: ['PharmacyPricingReview@humana.com', 'Humana Pharmacist Portal'],
+    template_format: 'pdf',
+    deadline: { days: 60, type: 'calendar_days' },
+    deadline_note: '60 calendar days from the initial claim. Humana says timelines may vary by state.',
+    applies_to: 'Read in the Indiana Medicaid and Michigan dual-eligible (Medicare and Medicaid) pharmacy documents.',
+    notes: 'Humana also has its own Pharmacy Pricing Review Request form.',
+    unverified: ['The 60-day window for other Humana plans.'],
+    sources: [
+      source('Humana Indiana Medicaid pharmacy training 2027, page 10', 'https://assets.humana.com/is/content/humana/Medicaid%20Pharmacy%20Orientation%20and%20Annual%20Provider%20Training_Indianapdf', 'Deadline, fax, email, portal'),
+      source('Humana Pharmacy Manual, Michigan dual-eligible plan, page 31', 'https://assets.humana.com/is/content/humana/MIHKJ6YENpdf', 'Deadline, fax, email, required details'),
+      source('Humana Pharmacy Pricing Review Request form', 'https://assets.humana.com/is/content/humana/Pharmacy%20Pricing%20Review%20Request%20Formpdf', 'Fax, email'),
+    ],
   },
 
   'Prime Therapeutics': {
-    pbm_name: 'Prime Therapeutics',
-    default: {
-      submission_method: 'email',
-      submission_target: 'macappeals@primetherapeutics.com',
-      template_format: 'pdf',
-      deadline_days: 30,
-      deadline_type: 'calendar_days',
-      required_fields: [
-        'Pharmacy NPI', 'Pharmacy Name', 'NDC', 'Drug Name', 'Quantity',
-        'Fill Date', 'MAC Reimbursement', 'Acquisition Cost', 'Wholesale Invoice',
-      ],
-      notes: 'Email or fax with standardized appeal form. 30 calendar days from fill date.',
-    },
+    submission_method: 'email',
+    submission_target: 'MACAppeals@primetherapeutics.com',
+    other_channels: ['Fax 877-823-6373 (include an email address for the reply)'],
+    template_format: 'pdf',
+    deadline: { days: 30, type: 'business_days' },
+    deadline_note: '30 business days from the claim date when state law sets no period.',
+    applies_to: 'All states. Prime follows the state period where there is one.',
+    notes: 'Attach the original invoice. Claims paid under an Express Scripts contract go to prc.express-scripts.com instead.',
+    unverified: [],
+    sources: [
+      source('Prime Therapeutics Provider Manual, July 2026, page 26', 'https://www.primetherapeutics.com/documents/d/primetherapeutics/document-primeprovidermanual-july2026', 'Deadline, email, fax'),
+      source('Prime Therapeutics pharmacy and provider tools', 'https://www.primetherapeutics.com/pharmacy-provider-tools', 'Email, fax, required details, Express Scripts exception'),
+    ],
   },
 
   'CVS Caremark': {
-    pbm_name: 'CVS Caremark',
-    default: {
-      submission_method: 'portal',
-      submission_target: 'https://rxservices.cvscaremark.com',
-      template_format: 'online_form',
-      deadline_days: 30,
-      deadline_type: 'business_days',
-      required_fields: [
-        'Pharmacy NPI', 'NDC', 'Drug Name', 'Fill Date',
-        'MAC Reimbursement', 'Acquisition Cost', 'Wholesale Invoice',
-      ],
-      notes: 'Online form via rxservices.cvscaremark.com. Requires authenticated session. 30 business days from fill date.',
-    },
+    submission_method: 'portal',
+    submission_target: 'https://rxservices.cvscaremark.com',
+    other_channels: [],
+    template_format: 'online_form',
+    deadline: null,
+    deadline_note: 'Caremark gives no number of days. Its manual says "the period required by applicable Law".',
+    applies_to: 'Independent pharmacies in all states. Chains can file through their headquarters.',
+    notes: 'Caremark takes appeals on a form inside its portal. The letter holds the details to enter there.',
+    unverified: ['The deadline in states whose law has not been checked.'],
+    sources: [
+      source('Caremark Provider Manual 2026, section 6.04', 'https://www.caremark.com/content/dam/enterprise/caremark/pdfs/pharmacists-and-medical-professionals/2026_caremark_provider_manual.pdf', 'Portal, deadline wording, required details'),
+    ],
   },
 
   'Express Scripts': {
-    pbm_name: 'Express Scripts',
-    default: {
-      submission_method: 'fax',
-      submission_target: '800-753-2851',
-      template_format: 'pdf',
-      deadline_days: 45,
-      deadline_type: 'calendar_days',
-      required_fields: [
-        'Pharmacy NPI', 'Pharmacy Name', 'NDC', 'Drug Name', 'Quantity',
-        'Fill Date', 'MAC Reimbursement', 'Acquisition Cost',
-        'Wholesale Invoice', 'Fax Cover Sheet',
-      ],
-      notes: 'Hybrid — online form + printed fax cover sheet with wholesale invoice. Most-cited offender (54% of pharmacists name ESI as worst). 45 calendar days from fill date.',
-    },
+    submission_method: 'email',
+    submission_target: 'MACDepartment@express-scripts.com',
+    other_channels: ['https://prc.express-scripts.com'],
+    template_format: 'pdf',
+    deadline: null,
+    deadline_note: 'No published Express Scripts deadline was found.',
+    applies_to: 'Contacts come from Mississippi documents.',
+    notes: 'Attach the wholesaler invoice.',
+    unverified: ['Whether email alone is enough outside Mississippi.', 'The deadline in states whose law has not been checked.'],
+    sources: [
+      mississippiRoster('Email, portal'),
+      source('Express Scripts notice to Mississippi pharmacies, Nov 2024', 'https://mbp.ms.gov/sites/default/files/inline-images/Express%20Scripts%20Notice%20to%20Mississippi%20Pharmacies.pdf', 'Email, invoice requirement (a one-time process for older claims)'),
+    ],
   },
 };
 
-// --- Business Day Calculation ---
+// State law replaces the insurer's own deadline. The pharmacy's state decides, not the patient's.
+// Only Tennessee has been checked, because the sample pharmacy is there.
 
-function addBusinessDays(date: Date, days: number): Date {
-  const result = new Date(date);
-  let added = 0;
-  while (added < days) {
-    result.setDate(result.getDate() + 1);
-    const dayOfWeek = result.getDay();
-    if (dayOfWeek !== 0 && dayOfWeek !== 6) {
-      added++;
-    }
-  }
-  return result;
+interface StateLaw {
+  name: string;
+  citation: string;
+  deadline: Deadline;
+  note: string;
+  source: RuleSource;
 }
 
-function addCalendarDays(date: Date, days: number): Date {
-  const result = new Date(date);
-  result.setDate(result.getDate() + days);
-  return result;
-}
+const STATE_LAWS: Record<string, StateLaw> = {
+  TN: {
+    name: 'Tennessee',
+    citation: 'Tenn. Comp. R. & Regs. 0780-01-95-.05',
+    deadline: { days: 7, type: 'business_days' },
+    note: 'Tennessee gives a pharmacy 7 business days from submitting the claim. The app counts from the fill date and does not know whether a claim is under a federal plan, where state law may not apply.',
+    source: source('Tenn. Comp. R. & Regs. 0780-01-95-.05', 'https://www.law.cornell.edu/regulations/tennessee/Tenn-Comp-R-Regs-0780-01-95-.05', 'Deadline for every pharmacy doing business in Tennessee'),
+  },
+};
 
 // --- Public API ---
 
-let ruleIdCounter = 0;
-function generateRuleId(): string {
-  ruleIdCounter++;
-  return `rule-${ruleIdCounter}`;
+export function getStateLaw(pharmacyState: string): StateLaw | null {
+  return STATE_LAWS[pharmacyState.trim().toUpperCase()] ?? null;
 }
 
-export function getSubmissionRequirements(pbmName: PBMName, state: string): PBMRule {
-  const config = PBM_RULES_DB[pbmName];
-  const stateUpper = state.toUpperCase().trim();
-  const override = config.state_overrides?.[stateUpper];
-
-  const method = override?.submission_method ?? config.default.submission_method;
-  const target = override?.submission_target ?? config.default.submission_target;
-  const notes = override?.notes ?? config.default.notes;
+export function getSubmissionRequirements(pbmName: PBMName, pharmacyState: string): PBMRule {
+  const { deadline: insurerDeadline, deadline_note, sources, ...rule } = INSURER_RULES[pbmName];
+  const law = getStateLaw(pharmacyState);
+  const deadline = law?.deadline ?? insurerDeadline;
 
   return {
-    id: generateRuleId(),
+    ...rule,
+    id: `${pbmName}-${law ? pharmacyState.trim().toUpperCase() : 'default'}`,
     pbm_name: pbmName,
-    state: override ? stateUpper : null,
-    submission_method: method,
-    submission_target: target,
-    required_fields: config.default.required_fields,
-    template_format: config.default.template_format,
-    deadline_days: config.default.deadline_days,
-    deadline_type: config.default.deadline_type,
-    notes,
+    deadline_days: deadline?.days ?? null,
+    deadline_type: deadline?.type ?? null,
+    deadline_basis: law ? 'state law' : insurerDeadline ? 'insurer' : 'not found',
+    deadline_note: law?.note ?? deadline_note,
+    sources: law ? [law.source, ...sources] : sources,
   };
 }
 
-export function calculateAppealDeadline(fillDate: Date, pbmName: PBMName, _state: string): Date {
-  const config = PBM_RULES_DB[pbmName];
-  if (config.default.deadline_type === 'business_days') {
-    return addBusinessDays(fillDate, config.default.deadline_days);
-  }
-  return addCalendarDays(fillDate, config.default.deadline_days);
+/** The last day an appeal can be filed, or null when no source gives a deadline. */
+export function calculateAppealDeadline(fillDay: string, pbmName: PBMName, pharmacyState: string): string | null {
+  const { deadline_days, deadline_type } = getSubmissionRequirements(pbmName, pharmacyState);
+  if (deadline_days === null || deadline_type === null) return null;
+  return addToDay(fillDay, deadline_days, deadline_type);
 }
 
-export function isAppealEligible(
-  fillDate: Date,
-  pbmName: PBMName,
-  state: string,
-  referenceDate?: Date
-): boolean {
-  const now = referenceDate ?? new Date();
-  const deadline = calculateAppealDeadline(fillDate, pbmName, state);
-  return deadline > now;
-}
+/** Sets the deadline, and whether the claim can still be appealed on `asOf`. The deadline day itself counts. */
+export function applyDeadline(claim: Claim, pharmacyState: string, asOf: string): Claim {
+  const deadline = calculateAppealDeadline(claim.fill_date, claim.pbm_name, pharmacyState);
+  const underpaid = claim.underwater_amount > 0;
+  const open = deadline !== null && daysUntil(deadline, asOf) >= 0;
+  const unsent = claim.status === 'identified' || claim.status === 'appealing';
 
-export function enrichClaimsWithDeadlines(claims: Claim[]): Claim[] {
-  const now = new Date();
-  return claims.map((claim) => {
-    const fillDate = new Date(claim.fill_date);
-    const deadline = calculateAppealDeadline(fillDate, claim.pbm_name, claim.state);
-    const eligible = claim.underwater_amount > 0 && deadline > now;
-
-    return {
-      ...claim,
-      appeal_deadline: deadline.toISOString(),
-      appeal_eligible: eligible,
-    };
-  });
+  return {
+    ...claim,
+    appeal_deadline: deadline,
+    appeal_eligible: underpaid && open && unsent,
+    status: underpaid && unsent && deadline !== null && !open ? 'expired' : claim.status,
+  };
 }
 
 export function getAllPBMNames(): PBMName[] {
-  return Object.keys(PBM_RULES_DB) as PBMName[];
-}
-
-export function getDeadlineDaysRemaining(deadlineISO: string, referenceDate?: Date): number {
-  const now = referenceDate ?? new Date();
-  const deadline = new Date(deadlineISO);
-  const diffMs = deadline.getTime() - now.getTime();
-  return Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+  return Object.keys(INSURER_RULES) as PBMName[];
 }

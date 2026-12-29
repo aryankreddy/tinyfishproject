@@ -24,7 +24,7 @@ const DEFAULT_GOAL =
 
 // --- Component ---
 
-export default function PortalDemo() {
+export default function PortalDemo({ hasKey }: { hasKey: boolean }) {
   const [status, setStatus] = useState<DemoStatus>('idle');
   const [steps, setSteps] = useState<StepEntry[]>([]);
   const [result, setResult] = useState<unknown>(null);
@@ -189,7 +189,7 @@ export default function PortalDemo() {
                   // FAILED or CANCELLED
                   setError(event.error ?? `Run ${event.status.toLowerCase()}`);
                   if (event.help_message) {
-                    setError((prev) => `${prev ?? ''} — ${event.help_message}`);
+                    setError((prev) => `${prev ?? ''}: ${event.help_message}`);
                   }
                   setCompletionStatus(event.status);
                   setStatus('failed');
@@ -235,7 +235,7 @@ export default function PortalDemo() {
   };
 
   const statusLabel: Record<DemoStatus, string> = {
-    idle: 'Ready',
+    idle: hasKey ? 'Ready' : 'Off',
     connecting: 'Connecting to TinyFish...',
     running: 'Agent navigating portal...',
     completed: 'Complete',
@@ -246,11 +246,17 @@ export default function PortalDemo() {
     <div className="max-w-3xl mx-auto">
       {/* Header */}
       <div className="mb-6">
-        <h2 className="text-xl font-semibold text-gray-900">Portal Automation Demo</h2>
+        <h2 className="text-xl font-semibold text-gray-900">Portal experiment</h2>
         <p className="text-sm text-gray-500 mt-1">
-          Watch TinyFish navigate the OptumRx portal in real time — the Phase 2 vision for automated portal submissions.
+          Sends a TinyFish web agent to read the public OptumRx pages about price appeals. It does not sign in or file anything.
         </p>
       </div>
+
+      <p className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+        {hasKey
+          ? 'This starts a live run and uses TinyFish credits. It was last tested in March 2026.'
+          : 'Off: this needs a TinyFish API key, and none is set. No recording of an earlier run was kept, so there is nothing to replay.'}
+      </p>
 
       {/* Status Bar */}
       <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-white p-4 mb-4">
@@ -291,9 +297,10 @@ export default function PortalDemo() {
         {status === 'idle' || status === 'completed' || status === 'failed' ? (
           <button
             onClick={launchDemo}
-            className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-blue-700 transition-colors"
+            disabled={!hasKey}
+            className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-300 transition-colors"
           >
-            {status === 'idle' ? 'Launch Portal Demo' : 'Run Again'}
+            {status === 'idle' ? 'Start live run' : 'Run Again'}
           </button>
         ) : (
           <button
@@ -402,7 +409,7 @@ export default function PortalDemo() {
       {status === 'idle' && (
         <div className="rounded-lg border border-gray-100 bg-gray-50 p-4 mt-4">
           <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Demo Target</p>
-          <p className="text-sm text-gray-700 font-medium">OptumRx Pharmacy Benefit Management Portal</p>
+          <p className="text-sm text-gray-700 font-medium">OptumRx public pharmacy pages</p>
           <p className="text-xs text-gray-500 mt-1 break-all">{DEFAULT_URL}</p>
           <p className="text-xs text-gray-400 mt-2 leading-relaxed">{DEFAULT_GOAL}</p>
         </div>

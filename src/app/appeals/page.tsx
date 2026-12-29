@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
+import { formatDay } from '@/lib/dates';
 import type { Appeal, PBMName } from '@/types';
 
 
@@ -72,9 +73,9 @@ export default function AppealsPage() {
         body: JSON.stringify({ appealId: appeal.id, status: 'submitted' }),
       });
 
-      const json = await res.json() as { data: { updated: boolean } | null; error: string | null };
+      const json = await res.json() as { data: { submitted_at: string | null } | null; error: string | null };
 
-      if (!res.ok || json.error) {
+      if (!res.ok || !json.data) {
         setSubmitModal(null);
         return;
       }
@@ -82,7 +83,7 @@ export default function AppealsPage() {
       // Update local state
       setAppeals(prev => prev.map(a =>
         a.id === appeal.id
-          ? { ...a, status: 'submitted' as const, submitted_at: new Date().toISOString() }
+          ? { ...a, status: 'submitted' as const, submitted_at: json.data!.submitted_at }
           : a
       ));
       setSubmitModal(null);
@@ -106,17 +107,17 @@ export default function AppealsPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <main className="mx-auto max-w-7xl px-6 py-8">
+      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-gray-900">Appeals</h1>
           <p className="mt-1 text-sm text-gray-500">
-            Manage generated appeal documents and track submission status.
+            Appeals written so far. Marking one as sent only records it here; this app does not send anything.
           </p>
         </div>
 
         {/* Summary strip */}
         {loadState === 'loaded' && (
-          <div className="mb-6 flex gap-4">
+          <div className="mb-6 flex flex-wrap gap-3">
             <div className="rounded-lg border border-gray-200 bg-white px-5 py-3 shadow-sm">
               <span className="text-sm text-gray-500">Total: </span>
               <span className="font-bold text-gray-900">{appeals.length}</span>
@@ -133,9 +134,10 @@ export default function AppealsPage() {
         )}
 
         {/* Filters */}
-        {loadState === 'loaded' && (
+        {(loadState === 'loaded' || filterPBM || filterStatus) && (
           <div className="mb-6 flex items-center gap-3">
             <select
+              aria-label="PBM"
               value={filterPBM}
               onChange={e => setFilterPBM(e.target.value as PBMName | '')}
               className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-700 shadow-sm"
@@ -144,6 +146,7 @@ export default function AppealsPage() {
               {PBM_OPTIONS.map(p => <option key={p} value={p}>{p}</option>)}
             </select>
             <select
+              aria-label="Status"
               value={filterStatus}
               onChange={e => setFilterStatus(e.target.value)}
               className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-700 shadow-sm"
@@ -182,7 +185,7 @@ export default function AppealsPage() {
             <svg className="mx-auto mb-4 h-12 w-12 text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
             </svg>
-            <p className="text-sm text-gray-500 mb-4">No appeals generated yet. Select underwater claims from the dashboard to get started.</p>
+            <p className="text-sm text-gray-500 mb-4">{filterPBM || filterStatus ? 'No appeals match these filters.' : 'No appeals yet. Pick claims on the dashboard to write some.'}</p>
             <Link
               href="/dashboard"
               className="inline-flex items-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-blue-700 transition-colors"
@@ -195,11 +198,11 @@ export default function AppealsPage() {
         {/* Appeals grouped by PBM */}
         {loadState === 'loaded' && Object.entries(groupedAppeals).map(([pbmName, pbmAppeals]) => (
           <div key={pbmName} className="mb-6 rounded-lg border border-gray-200 bg-white shadow-sm overflow-hidden">
-            <div className="flex items-center justify-between border-b border-gray-100 bg-gray-50 px-5 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 bg-gray-50 px-5 py-3">
               <div>
                 <h3 className="text-sm font-semibold text-gray-900">{pbmName}</h3>
                 <p className="text-xs text-gray-500">
-                  {pbmAppeals.length} appeal{pbmAppeals.length !== 1 ? 's' : ''} — {METHOD_LABELS[pbmAppeals[0]?.submission_method ?? ''] ?? 'Unknown'}
+                  {pbmAppeals.length} appeal{pbmAppeals.length !== 1 ? 's' : ''}, {METHOD_LABELS[pbmAppeals[0]?.submission_method ?? ''] ?? 'Unknown'}
                 </p>
               </div>
               <p className="text-xs text-gray-500">
@@ -207,10 +210,11 @@ export default function AppealsPage() {
               </p>
             </div>
 
+            <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-gray-100 text-sm">
               <thead>
                 <tr className="bg-gray-50/50">
-                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Claim ID</th>
+                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Rx Number</th>
                   <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Method</th>
                   <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Target</th>
                   <th className="px-4 py-2 text-center text-xs font-medium text-gray-500 uppercase">Status</th>
@@ -220,7 +224,7 @@ export default function AppealsPage() {
               <tbody className="divide-y divide-gray-50">
                 {pbmAppeals.map(appeal => (
                   <tr key={appeal.id}>
-                    <td className="px-4 py-2.5 text-gray-600 font-mono text-xs">{appeal.claim_id.substring(0, 20)}</td>
+                    <td className="px-4 py-2.5 text-gray-600 font-mono text-xs">{appeal.claim_id.split('-')[1]}</td>
                     <td className="px-4 py-2.5 text-gray-600 capitalize">{appeal.submission_method}</td>
                     <td className="px-4 py-2.5 text-gray-600 text-xs">{appeal.submission_channel_details}</td>
                     <td className="px-4 py-2.5 text-center">
@@ -233,12 +237,12 @@ export default function AppealsPage() {
                           onClick={() => setSubmitModal({ appeal, confirming: false })}
                           className="rounded bg-blue-600 px-3 py-1 text-xs font-medium text-white hover:bg-blue-700 transition-colors"
                         >
-                          Submit
+                          Mark as sent
                         </button>
                       )}
                       {appeal.status === 'submitted' && appeal.submitted_at && (
                         <span className="text-xs text-gray-400">
-                          {new Date(appeal.submitted_at).toLocaleDateString('en-US')}
+                          {formatDay(appeal.submitted_at)}
                         </span>
                       )}
                     </td>
@@ -246,6 +250,7 @@ export default function AppealsPage() {
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         ))}
       </main>
@@ -255,15 +260,15 @@ export default function AppealsPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
           <div className="mx-4 w-full max-w-md rounded-lg border border-gray-200 bg-white shadow-xl">
             <div className="border-b border-gray-100 px-6 py-4">
-              <h3 className="text-lg font-semibold text-gray-900">Confirm Submission</h3>
+              <h3 className="text-lg font-semibold text-gray-900">Mark as sent</h3>
             </div>
 
             <div className="px-6 py-5 space-y-4">
               <div className="rounded-md bg-blue-50 border border-blue-100 p-4">
                 <p className="text-sm text-blue-800">
-                  This appeal will be {submitModal.appeal.submission_method === 'fax' ? 'faxed' : submitModal.appeal.submission_method === 'email' ? 'emailed' : 'uploaded'} to:
+                  The pharmacy sends this one itself:
                 </p>
-                <p className="mt-2 text-lg font-semibold text-blue-900">
+                <p className="mt-2 break-words text-lg font-semibold text-blue-900">
                   {METHOD_ICONS[submitModal.appeal.submission_method]} {submitModal.appeal.submission_channel_details}
                 </p>
               </div>
@@ -273,8 +278,8 @@ export default function AppealsPage() {
                 <p><span className="font-medium text-gray-700">Method:</span> {METHOD_LABELS[submitModal.appeal.submission_method]}</p>
               </div>
 
-              <p className="text-xs text-gray-400 italic">
-                Demo mode: No actual submission will occur.
+              <p className="text-xs text-gray-500">
+                This only updates the list here. RxRecoup does not send anything.
               </p>
             </div>
 
@@ -292,7 +297,7 @@ export default function AppealsPage() {
                 disabled={submitModal.confirming}
                 className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-blue-700 disabled:bg-gray-300 transition-colors"
               >
-                {submitModal.confirming ? 'Submitting...' : 'Confirm Submission'}
+                {submitModal.confirming ? 'Saving...' : 'Mark as sent'}
               </button>
             </div>
           </div>

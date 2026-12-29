@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import dataStore from '@/lib/data-store';
+import { SAMPLE_PHARMACY } from '@/lib/demo-mode';
 import { getSubmissionRequirements } from '@/lib/pbm-rules';
 import type { PBMName, AppealStatus, ApiResponse, Appeal, AppealsFilter } from '@/types';
 
 const VALID_PBM_NAMES: PBMName[] = ['OptumRx', 'Humana', 'Express Scripts', 'CVS Caremark', 'Prime Therapeutics'];
 const VALID_STATUSES: AppealStatus[] = ['draft', 'submitted', 'pending', 'approved', 'denied'];
-
-const DEMO_PHARMACY_ID = process.env['NEXT_PUBLIC_DEMO_PHARMACY_ID'] ?? '00000000-0000-0000-0000-000000000001';
 
 // GET — List appeals with optional filters
 export async function GET(request: NextRequest): Promise<NextResponse<ApiResponse<Appeal[]>>> {
@@ -59,15 +58,24 @@ export async function POST(
       );
     }
 
+    if (pbmClaims.some(c => !c.appeal_eligible)) {
+      return NextResponse.json(
+        { data: null, error: 'Some claims cannot be appealed: past the deadline, already sent, or not underpaid' },
+        { status: 422 }
+      );
+    }
+
     const createdAppeals: Appeal[] = [];
+    const rule = getSubmissionRequirements(pbmName, SAMPLE_PHARMACY.state);
+    const drafted = new Set(dataStore.getAppeals({ pbm_name: pbmName, status: 'draft' }).map(a => a.claim_id));
 
     for (const claim of pbmClaims) {
-      const rule = getSubmissionRequirements(pbmName, claim.state);
+      if (drafted.has(claim.id)) continue; // writing the document again keeps the existing record
 
       const appeal: Appeal = {
         id: `appeal-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 8)}`,
         claim_id: claim.id,
-        pharmacy_id: DEMO_PHARMACY_ID,
+        pharmacy_id: SAMPLE_PHARMACY.id,
         pbm_name: pbmName,
         submission_method: rule.submission_method,
         submission_channel_details: rule.submission_target,
@@ -96,7 +104,7 @@ export async function POST(
 // PATCH — Update appeal status
 export async function PATCH(
   request: NextRequest
-): Promise<NextResponse<ApiResponse<{ updated: boolean }>>> {
+): Promise<NextResponse<ApiResponse<{ submitted_at: string | null }>>> {
   try {
     const body = await request.json() as { appealId: string; status: string };
 
@@ -131,7 +139,7 @@ export async function PATCH(
       }
     }
 
-    return NextResponse.json({ data: { updated: true }, error: null });
+    return NextResponse.json({ data: { submitted_at: dataStore.getAppealById(body.appealId)?.submitted_at ?? null }, error: null });
   } catch {
     return NextResponse.json(
       { data: null, error: 'Invalid request body' },

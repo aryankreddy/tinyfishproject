@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import NavBar from "@/components/NavBar";
+import SampleBanner from "@/components/SampleBanner";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -14,8 +15,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "RxRecoup - MAC Appeal Automation for Pharmacies",
-  description: "Automated MAC appeals for independent pharmacies. Identify underpaid claims, generate appeal documents, and recover lost revenue.",
+  title: "RxRecoup",
+  description: "Finds prescriptions a drug plan paid below cost and writes the appeal for each plan. A portfolio project on sample data.",
 };
 
 export default function RootLayout({
@@ -29,6 +30,7 @@ export default function RootLayout({
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
         <NavBar />
+        <SampleBanner />
         {children}
       </body>
     </html>

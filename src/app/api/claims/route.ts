@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import dataStore from '@/lib/data-store';
-import { enrichClaimsWithDeadlines } from '@/lib/pbm-rules';
 import type { Claim, PBMName, ClaimStatus, ApiResponse, ClaimsFilter } from '@/types';
 
 // POST — Store parsed claims
 export async function POST(request: NextRequest): Promise<NextResponse<ApiResponse<{ inserted: number }>>> {
   try {
-    const body = await request.json() as { claims: Claim[]; pharmacyId: string };
+    const body = await request.json() as { claims: Claim[] };
 
     if (!Array.isArray(body.claims) || body.claims.length === 0) {
       return NextResponse.json(
@@ -15,9 +14,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<ApiRespon
       );
     }
 
-    // Enrich with deadlines from the rules engine
-    const enriched = enrichClaimsWithDeadlines(body.claims);
-    const inserted = dataStore.addClaims(enriched);
+    const inserted = dataStore.importClaims(body.claims);
 
     return NextResponse.json({ data: { inserted }, error: null });
   } catch {

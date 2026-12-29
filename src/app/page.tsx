@@ -6,13 +6,13 @@ export default function Home() {
       <div className="max-w-2xl w-full text-center">
         <h1 className="text-4xl font-bold text-gray-900 mb-3">RxRecoup</h1>
         <p className="text-lg text-gray-600 mb-2">
-          Automated MAC Appeal Recovery for Independent Pharmacies
+          Finds prescriptions a drug plan paid below cost, and writes the appeal
         </p>
         <p className="text-sm text-gray-500 mb-10">
-          Identify underpaid claims · Generate appeal documents · Recover lost revenue
+          For independent pharmacies. Covers OptumRx, Humana, Express Scripts, CVS Caremark and Prime Therapeutics.
         </p>
 
-        <div className="grid grid-cols-3 gap-4 mb-12">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mb-10">
           <Link
             href="/upload"
             className="flex flex-col items-center gap-2 rounded-lg border border-gray-200 bg-white p-5 shadow-sm hover:border-blue-300 hover:shadow-md transition-all"
@@ -42,35 +42,17 @@ export default function Home() {
             <span className="text-sm font-medium text-gray-700">Recovery</span>
           </Link>
           <Link
-            href="/portal-demo"
-            className="flex flex-col items-center gap-2 rounded-lg border border-gray-200 bg-white p-5 shadow-sm hover:border-blue-300 hover:shadow-md transition-all"
-          >
-            <span className="text-2xl">&#129302;</span>
-            <span className="text-sm font-medium text-gray-700">Portal Demo</span>
-          </Link>
-          <Link
             href="/demo"
-            className="flex flex-col items-center gap-2 rounded-lg border border-blue-600 bg-blue-600 p-5 shadow-sm hover:bg-blue-700 transition-all"
+            className="order-first col-span-2 flex flex-col items-center gap-2 rounded-lg border border-blue-600 bg-blue-600 p-5 shadow-sm hover:bg-blue-700 transition-all"
           >
             <span className="text-2xl">&#9654;</span>
-            <span className="text-sm font-medium text-white">Launch Demo</span>
+            <span className="text-sm font-medium text-white">Load Sample Data</span>
           </Link>
         </div>
 
-        <div className="grid grid-cols-3 gap-6 text-center">
-          <div>
-            <p className="text-2xl font-bold text-gray-900">$3.2B</p>
-            <p className="text-xs text-gray-500 mt-1">Annual underpayments to pharmacies</p>
-          </div>
-          <div>
-            <p className="text-2xl font-bold text-gray-900">&lt;15%</p>
-            <p className="text-xs text-gray-500 mt-1">Of eligible appeals ever filed</p>
-          </div>
-          <div>
-            <p className="text-2xl font-bold text-gray-900">30 sec</p>
-            <p className="text-xs text-gray-500 mt-1">To generate vs 30 min manually</p>
-          </div>
-        </div>
+        <p className="text-xs text-gray-500">
+          A portfolio project. The sample claims, pharmacy and past appeals are made up, and nothing is sent to an insurer.
+        </p>
       </div>
     </div>
   );

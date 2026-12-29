@@ -1,25 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import dataStore from '@/lib/data-store';
 import { generateAppealDocument } from '@/lib/appeal-generator';
-import type { PBMName, ApiResponse, Pharmacy } from '@/types';
+import { SAMPLE_PHARMACY } from '@/lib/demo-mode';
+import type { PBMName, ApiResponse } from '@/types';
 
 const VALID_PBM_NAMES: PBMName[] = ['OptumRx', 'Humana', 'Express Scripts', 'CVS Caremark', 'Prime Therapeutics'];
-
-// Hardcoded demo pharmacy (no auth in MVP)
-const DEMO_PHARMACY: Pharmacy = {
-  id: process.env['NEXT_PUBLIC_DEMO_PHARMACY_ID'] ?? '00000000-0000-0000-0000-000000000001',
-  name: 'Main Street Pharmacy',
-  npi: '1234567890',
-  state: 'TN',
-  contact_info: {
-    phone: '(615) 555-0142',
-    fax: '(615) 555-0143',
-    email: 'appeals@mainstreetpharmacy.com',
-    address: '1247 Main Street, Nashville, TN 37203',
-  },
-  pms_type: 'PioneerRx',
-  created_at: new Date().toISOString(),
-};
 
 export async function POST(
   request: NextRequest
@@ -62,11 +47,21 @@ export async function POST(
       );
     }
 
+    // Never write an appeal the insurer would refuse as late
+    const blocked = pbmClaims.filter(c => !c.appeal_eligible);
+    if (blocked.length > 0) {
+      return NextResponse.json(
+        { data: null, error: `${blocked.length} of ${pbmClaims.length} claim(s) cannot be appealed: past the deadline, already sent, or not underpaid` },
+        { status: 422 }
+      );
+    }
+
     // Generate document
     const { bytes, filename, contentType } = await generateAppealDocument(
       pbmClaims,
-      DEMO_PHARMACY,
-      pbmName
+      SAMPLE_PHARMACY,
+      pbmName,
+      dataStore.getContext().as_of
     );
 
     // Return file as download (Buffer is accepted as BodyInit)

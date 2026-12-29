@@ -5,11 +5,14 @@ import { useRouter } from 'next/navigation';
 import SummaryCard from '@/components/SummaryCard';
 import AppealGenerator from '@/components/AppealGenerator';
 import DeadlineTracker from '@/components/DeadlineTracker';
-import { getDeadlineDaysRemaining } from '@/lib/pbm-rules';
-import type { Claim, PBMName, ClaimStatus, PBMRule } from '@/types';
+import { daysUntil, formatDay } from '@/lib/dates';
+import { SAMPLE_PHARMACY } from '@/lib/demo-mode';
+import { getSubmissionRequirements } from '@/lib/pbm-rules';
+import type { Claim, PBMName, ClaimStatus } from '@/types';
 
 interface ClaimsDashboardProps {
   claims: Claim[];
+  asOf: string;
 }
 
 type SortField = 'drug_name' | 'pbm_name' | 'fill_date' | 'mac_reimbursement' | 'acquisition_cost' | 'underwater_amount' | 'appeal_deadline' | 'status';
@@ -22,24 +25,31 @@ function formatCurrency(amount: number): string {
   return amount.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 }
 
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+/** Expired, days left, or a dash when there is nothing left to appeal. */
+function DeadlineBadge({ claim, asOf }: { claim: Claim; asOf: string }) {
+  let label = '\u2013';
+  let style = 'text-gray-400';
+
+  if (claim.status === 'expired') {
+    label = 'Expired';
+    style = 'bg-gray-100 text-gray-500';
+  } else if (claim.underwater_amount > 0 && claim.appeal_deadline === null) {
+    label = 'Not found';
+    style = 'bg-gray-100 text-gray-500';
+  } else if (claim.appeal_eligible && claim.appeal_deadline !== null) {
+    const days = daysUntil(claim.appeal_deadline, asOf);
+    label = days === 0 ? 'Today' : `${days}d`;
+    style = days < 3 ? 'bg-red-100 text-red-700' : days < 7 ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700';
+  }
+  return <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${style}`}>{label}</span>;
 }
 
-function deadlineColor(daysRemaining: number): string {
-  if (daysRemaining < 3) return 'text-red-600 font-semibold';
-  if (daysRemaining < 7) return 'text-amber-600 font-medium';
-  return 'text-gray-600';
+/** Claims that can still be appealed sort ahead of the rest. */
+function deadlineSortKey(claim: Claim): string {
+  return `${claim.appeal_eligible ? 0 : 1}${claim.appeal_deadline ?? '9999'}`;
 }
 
-function deadlineBadge(daysRemaining: number): string {
-  if (daysRemaining < 0) return 'bg-gray-100 text-gray-500';
-  if (daysRemaining < 3) return 'bg-red-100 text-red-700';
-  if (daysRemaining < 7) return 'bg-amber-100 text-amber-700';
-  return 'bg-emerald-100 text-emerald-700';
-}
-
-export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
+export default function ClaimsDashboard({ claims, asOf }: ClaimsDashboardProps) {
   const router = useRouter();
   const [sortField, setSortField] = useState<SortField>('appeal_deadline');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
@@ -47,22 +57,20 @@ export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
   const [filterStatus, setFilterStatus] = useState<ClaimStatus | ''>('');
   const [underwaterOnly, setUnderwaterOnly] = useState(false);
   const [selectedClaim, setSelectedClaim] = useState<Claim | null>(null);
-  const [pbmRule, setPbmRule] = useState<PBMRule | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [panelLoading, setPanelLoading] = useState(false);
   const [showAppealGenerator, setShowAppealGenerator] = useState(false);
 
   // Summary calculations
   const summary = useMemo(() => {
     const underwater = claims.filter(c => c.underwater_amount > 0);
-    const totalRecoverable = underwater.reduce((sum, c) => sum + c.underwater_amount, 0);
+    const open = claims.filter(c => c.appeal_eligible);
+    const addUp = (list: Claim[]) => list.reduce((sum, c) => sum + c.underwater_amount, 0);
     return {
       total: claims.length,
       underwaterCount: underwater.length,
-      totalRecoverable: Math.round(totalRecoverable * 100) / 100,
-      avgLoss: underwater.length > 0
-        ? Math.round((totalRecoverable / underwater.length) * 100) / 100
-        : 0,
+      totalUnderpaid: addUp(underwater),
+      openCount: open.length,
+      openAmount: addUp(open),
     };
   }, [claims]);
 
@@ -70,7 +78,7 @@ export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
   const filteredClaims = useMemo(() => {
     let result = [...claims];
     if (filterPBM) result = result.filter(c => c.pbm_name === filterPBM);
-    if (filterStatus) result = result.filter(c => c.status === filterStatus);
+    if (filterStatus) result = result.filter(c => c.underwater_amount > 0 && c.status === filterStatus);
     if (underwaterOnly) result = result.filter(c => c.underwater_amount > 0);
 
     result.sort((a, b) => {
@@ -84,7 +92,7 @@ export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
         case 'mac_reimbursement': aVal = a.mac_reimbursement; bVal = b.mac_reimbursement; break;
         case 'acquisition_cost': aVal = a.acquisition_cost; bVal = b.acquisition_cost; break;
         case 'underwater_amount': aVal = a.underwater_amount; bVal = b.underwater_amount; break;
-        case 'appeal_deadline': aVal = a.appeal_deadline; bVal = b.appeal_deadline; break;
+        case 'appeal_deadline': aVal = deadlineSortKey(a); bVal = deadlineSortKey(b); break;
         case 'status': aVal = a.status; bVal = b.status; break;
       }
 
@@ -106,22 +114,6 @@ export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
     }
   }, [sortField]);
 
-  const handleRowClick = useCallback(async (claim: Claim) => {
-    setSelectedClaim(claim);
-    setPanelLoading(true);
-    setPbmRule(null);
-
-    try {
-      const res = await fetch(`/api/pbm-rules?pbm_name=${encodeURIComponent(claim.pbm_name)}&state=${encodeURIComponent(claim.state)}`);
-      const json = await res.json() as { data: PBMRule | null; error: string | null };
-      if (json.data) setPbmRule(json.data);
-    } catch {
-      // silently fail — panel just won't show rule details
-    } finally {
-      setPanelLoading(false);
-    }
-  }, []);
-
   const handleCheckbox = useCallback((id: string, checked: boolean) => {
     setSelectedIds(prev => {
       const next = new Set(prev);
@@ -133,7 +125,7 @@ export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
 
   const handleSelectAll = useCallback((checked: boolean) => {
     if (checked) {
-      setSelectedIds(new Set(filteredClaims.filter(c => c.underwater_amount > 0).map(c => c.id)));
+      setSelectedIds(new Set(filteredClaims.filter(c => c.appeal_eligible).map(c => c.id)));
     } else {
       setSelectedIds(new Set());
     }
@@ -146,13 +138,14 @@ export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
       : <span className="text-blue-600 ml-1">&#x25BE;</span>;
   };
 
-  const underwaterSelected = filteredClaims.filter(c => c.underwater_amount > 0);
-  const allUnderwaterSelected = underwaterSelected.length > 0 && underwaterSelected.every(c => selectedIds.has(c.id));
+  const appealable = filteredClaims.filter(c => c.appeal_eligible);
+  const allSelected = appealable.length > 0 && appealable.every(c => selectedIds.has(c.id));
+  const selectedRule = selectedClaim && getSubmissionRequirements(selectedClaim.pbm_name, SAMPLE_PHARMACY.state);
 
   return (
     <div className="space-y-6">
       {/* Deadline Tracker */}
-      <DeadlineTracker claims={claims} />
+      <DeadlineTracker claims={claims} asOf={asOf} />
 
       {/* Summary Cards */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -161,21 +154,22 @@ export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
           value={summary.total.toLocaleString()}
         />
         <SummaryCard
-          label="Underwater Claims"
+          label="Underpaid Claims"
           value={summary.underwaterCount.toLocaleString()}
           delta={`${((summary.underwaterCount / Math.max(summary.total, 1)) * 100).toFixed(1)}% of total`}
           variant="danger"
         />
         <SummaryCard
-          label="Total Recoverable"
-          value={formatCurrency(summary.totalRecoverable)}
-          delta="Pending appeal"
+          label="Total Underpaid"
+          value={formatCurrency(summary.totalUnderpaid)}
+          delta="Cost above what the plan paid"
           variant="warning"
         />
         <SummaryCard
-          label="Avg Loss per Claim"
-          value={formatCurrency(summary.avgLoss)}
-          variant="default"
+          label="Still Open to Appeal"
+          value={formatCurrency(summary.openAmount)}
+          delta={`${summary.openCount} claim${summary.openCount !== 1 ? 's' : ''} inside the deadline`}
+          variant="success"
         />
       </div>
 
@@ -215,7 +209,7 @@ export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
               onChange={e => setUnderwaterOnly(e.target.checked)}
               className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-400"
             />
-            <span className="text-sm text-gray-700">Underwater only</span>
+            <span className="text-sm text-gray-700">Underpaid only</span>
           </label>
         </div>
 
@@ -241,9 +235,9 @@ export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
       </div>
 
       {/* Table + Side Panel */}
-      <div className="flex gap-4">
+      <div className="flex items-start gap-4">
         {/* Claims Table */}
-        <div className={`rounded-lg border border-gray-200 bg-white shadow-sm overflow-hidden ${selectedClaim ? 'flex-1' : 'w-full'}`}>
+        <div className={`rounded-lg border border-gray-200 bg-white shadow-sm overflow-hidden min-w-0 ${selectedClaim ? 'flex-1' : 'w-full'}`}>
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-gray-200 text-sm">
               <thead className="bg-gray-50">
@@ -251,10 +245,12 @@ export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
                   <th className="px-3 py-2.5 text-left">
                     <input
                       type="checkbox"
-                      checked={allUnderwaterSelected}
+                      checked={allSelected}
+                      disabled={appealable.length === 0}
                       onChange={e => handleSelectAll(e.target.checked)}
                       className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-400"
-                      title="Select all underwater claims"
+                      aria-label="Select all claims that can be appealed"
+                      title="Select all claims that can be appealed"
                     />
                   </th>
                   {([
@@ -286,13 +282,12 @@ export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
                   </tr>
                 )}
                 {filteredClaims.map(claim => {
-                  const daysRemaining = getDeadlineDaysRemaining(claim.appeal_deadline);
                   const isSelected = selectedClaim?.id === claim.id;
 
                   return (
                     <tr
                       key={claim.id}
-                      onClick={() => handleRowClick(claim)}
+                      onClick={() => setSelectedClaim(claim)}
                       className={`cursor-pointer transition-colors ${
                         isSelected
                           ? 'bg-blue-50'
@@ -302,9 +297,10 @@ export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
                       }`}
                     >
                       <td className="px-3 py-2" onClick={e => e.stopPropagation()}>
-                        {claim.underwater_amount > 0 && (
+                        {claim.appeal_eligible && (
                           <input
                             type="checkbox"
+                            aria-label={`Select Rx ${claim.rx_number}, ${claim.drug_name}`}
                             checked={selectedIds.has(claim.id)}
                             onChange={e => handleCheckbox(claim.id, e.target.checked)}
                             className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-400"
@@ -315,20 +311,18 @@ export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
                         {claim.drug_name}
                       </td>
                       <td className="px-3 py-2 text-gray-600 whitespace-nowrap">{claim.pbm_name}</td>
-                      <td className="px-3 py-2 text-gray-600 whitespace-nowrap">{formatDate(claim.fill_date)}</td>
+                      <td className="px-3 py-2 text-gray-600 whitespace-nowrap">{formatDay(claim.fill_date)}</td>
                       <td className="px-3 py-2 text-right text-gray-600 whitespace-nowrap">{formatCurrency(claim.mac_reimbursement)}</td>
                       <td className="px-3 py-2 text-right text-gray-600 whitespace-nowrap">{formatCurrency(claim.acquisition_cost)}</td>
                       <td className={`px-3 py-2 text-right whitespace-nowrap ${claim.underwater_amount > 0 ? 'text-red-600 font-medium' : 'text-gray-400'}`}>
                         {claim.underwater_amount > 0 ? `-${formatCurrency(claim.underwater_amount)}` : '$0.00'}
                       </td>
-                      <td className={`px-3 py-2 whitespace-nowrap ${deadlineColor(daysRemaining)}`}>
-                        <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${deadlineBadge(daysRemaining)}`}>
-                          {daysRemaining < 0 ? 'Expired' : `${daysRemaining}d`}
-                        </span>
+                      <td className="px-3 py-2 whitespace-nowrap">
+                        <DeadlineBadge claim={claim} asOf={asOf} />
                       </td>
                       <td className="px-3 py-2 whitespace-nowrap">
                         <span className="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 capitalize">
-                          {claim.status}
+                          {claim.underwater_amount > 0 ? claim.status : 'Not underpaid'}
                         </span>
                       </td>
                     </tr>
@@ -341,12 +335,13 @@ export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
 
         {/* Side Panel */}
         {selectedClaim && (
-          <div className="w-80 shrink-0 rounded-lg border border-gray-200 bg-white shadow-sm overflow-hidden">
+          <div className="fixed inset-x-0 bottom-0 z-40 rounded-t-lg border border-gray-200 bg-white shadow-xl overflow-hidden lg:sticky lg:inset-x-auto lg:bottom-auto lg:top-20 lg:z-auto lg:w-80 lg:shrink-0 lg:rounded-lg lg:shadow-sm">
             <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3">
               <h3 className="text-sm font-semibold text-gray-900">Claim Details</h3>
               <button
                 type="button"
-                onClick={() => { setSelectedClaim(null); setPbmRule(null); }}
+                onClick={() => setSelectedClaim(null)}
+                aria-label="Close claim details"
                 className="text-gray-400 hover:text-gray-600"
               >
                 <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -355,12 +350,12 @@ export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
               </button>
             </div>
 
-            <div className="p-4 space-y-4 text-sm max-h-[calc(100vh-280px)] overflow-y-auto">
+            <div className="p-4 space-y-4 text-sm max-h-[60vh] lg:max-h-[calc(100vh-160px)] overflow-y-auto">
               {/* Drug Info */}
               <div>
                 <p className="text-xs font-medium text-gray-500 uppercase mb-1">Drug</p>
                 <p className="font-medium text-gray-900">{selectedClaim.drug_name}</p>
-                <p className="text-xs text-gray-500">NDC: {selectedClaim.ndc}</p>
+                <p className="text-xs text-gray-500">Rx {selectedClaim.rx_number} · NDC {selectedClaim.ndc}</p>
               </div>
 
               {/* Financial */}
@@ -388,12 +383,12 @@ export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
                   <span className="text-gray-900">{selectedClaim.pbm_name}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-500">State</span>
+                  <span className="text-gray-500">Patient State</span>
                   <span className="text-gray-900">{selectedClaim.state}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-500">Fill Date</span>
-                  <span className="text-gray-900">{formatDate(selectedClaim.fill_date)}</span>
+                  <span className="text-gray-900">{formatDay(selectedClaim.fill_date)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-500">Qty</span>
@@ -405,47 +400,52 @@ export default function ClaimsDashboard({ claims }: ClaimsDashboardProps) {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-500">Deadline</span>
-                  <span className={deadlineColor(getDeadlineDaysRemaining(selectedClaim.appeal_deadline))}>
-                    {formatDate(selectedClaim.appeal_deadline)}
+                  <span className="text-gray-900">
+                    {selectedClaim.underwater_amount === 0
+                      ? 'Nothing to appeal'
+                      : selectedClaim.appeal_deadline === null
+                        ? 'Not found'
+                        : `${formatDay(selectedClaim.appeal_deadline)}${selectedClaim.status === 'expired' ? ' (expired)' : ''}`}
                   </span>
                 </div>
               </div>
 
-              {/* PBM Submission Details */}
-              {panelLoading && (
-                <div className="flex items-center gap-2 text-gray-400">
-                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-blue-400 border-t-transparent" />
-                  <span className="text-xs">Loading submission details...</span>
-                </div>
-              )}
-
-              {pbmRule && (
-                <div className="rounded-md border border-blue-100 bg-blue-50 p-3 space-y-2">
-                  <p className="text-xs font-semibold text-blue-800 uppercase">Submission Details</p>
-                  <div className="flex justify-between">
+              {/* How this insurer takes appeals */}
+              {selectedRule && (
+                <div className="space-y-2 rounded-md border border-blue-100 bg-blue-50 p-3">
+                  <p className="text-xs font-semibold uppercase text-blue-800">Submission Details</p>
+                  <div className="flex justify-between gap-3">
                     <span className="text-blue-700">Method</span>
-                    <span className="font-medium text-blue-900 capitalize">{pbmRule.submission_method}</span>
+                    <span className="font-medium capitalize text-blue-900">{selectedRule.submission_method}</span>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-3">
                     <span className="text-blue-700">Target</span>
-                    <span className="font-medium text-blue-900 text-right break-all">{pbmRule.submission_target}</span>
+                    <span className="break-all text-right font-medium text-blue-900">{selectedRule.submission_target}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-blue-700">Format</span>
-                    <span className="font-medium text-blue-900 capitalize">{pbmRule.template_format.replace('_', ' ')}</span>
-                  </div>
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-3">
                     <span className="text-blue-700">Deadline</span>
-                    <span className="font-medium text-blue-900">
-                      {pbmRule.deadline_days} {pbmRule.deadline_type === 'business_days' ? 'business' : 'calendar'} days
+                    <span className="text-right font-medium text-blue-900">
+                      {selectedRule.deadline_days === null
+                        ? 'Not found'
+                        : `${selectedRule.deadline_days} ${selectedRule.deadline_type === 'business_days' ? 'business' : 'calendar'} days`}
                     </span>
                   </div>
-                  {pbmRule.state && (
-                    <p className="text-xs text-blue-600 italic">
-                      State-specific rule for {pbmRule.state}
-                    </p>
+                  <p className="text-xs text-blue-800">{selectedRule.deadline_note}</p>
+                  <p className="text-xs text-blue-800">{selectedRule.notes}</p>
+                  {selectedRule.unverified.length > 0 && (
+                    <div className="text-xs text-amber-800">
+                      <p className="font-semibold">Not verified</p>
+                      {selectedRule.unverified.map(item => <p key={item}>{item}</p>)}
+                    </div>
                   )}
-                  <p className="text-xs text-blue-600 mt-1">{pbmRule.notes}</p>
+                  <div className="text-xs">
+                    <p className="font-semibold text-blue-800">Sources, read {formatDay(selectedRule.sources[0]!.checked)}</p>
+                    {selectedRule.sources.map(s => (
+                      <a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer" className="mt-1 block text-blue-700 underline">
+                        {s.label}
+                      </a>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

@@ -6,7 +6,7 @@
 import Papa from 'papaparse';
 import { parse, isValid } from 'date-fns';
 import type { Claim, PBMName, ParseError, ParseResult } from '@/types';
-import { calculateAppealDeadline, isAppealEligible } from '@/lib/pbm-rules';
+import { toDay } from '@/lib/dates';
 
 // --- Column Aliases ---
 // Maps various PMS header names to our canonical field names
@@ -99,15 +99,11 @@ function resolveColumnMap(headers: string[]): Record<string, number> {
   return map;
 }
 
-// --- UUID generation ---
+// --- Claim IDs ---
+// The same row of the same file always gets the same ID, so importing a file twice adds nothing.
 
-let parseIdCounter = 0;
-function generateClaimId(): string {
-  parseIdCounter++;
-  const timestamp = Date.now().toString(36);
-  const counter = parseIdCounter.toString(36).padStart(6, '0');
-  const rand = Math.random().toString(36).substring(2, 8);
-  return `claim-${timestamp}-${counter}-${rand}`;
+function claimId(rxNumber: string, fillDay: string, rowNum: number): string {
+  return `rx-${rxNumber || 'none'}-${fillDay.replaceAll('-', '')}-${rowNum}`;
 }
 
 // --- Main Parser ---
@@ -118,7 +114,6 @@ export function parseClaimsCSV(
 ): ParseResult {
   const errors: ParseError[] = [];
   const claims: Claim[] = [];
-  const now = new Date();
 
   const parsed = Papa.parse<string[]>(input, {
     header: false,
@@ -242,18 +237,19 @@ export function parseClaimsCSV(
     const groupNumber = getValue('group_number');
     const memberId = getValue('member_id');
 
-    // Calculate underwater amount and deadline
+    // The data store sets the deadline and eligibility, because both depend on today's date
     const underwaterAmount = Math.max(0, Math.round((acquisitionCost - macReimbursement) * 100) / 100);
-    const deadline = calculateAppealDeadline(fillDate, pbmName, state);
-    const eligible = underwaterAmount > 0 && isAppealEligible(fillDate, pbmName, state, now);
+    const fillDay = toDay(fillDate);
+    const rxNumber = getValue('rx_number');
 
     claims.push({
-      id: generateClaimId(),
+      id: claimId(rxNumber, fillDay, rowNum),
       pharmacy_id: pharmacyId,
+      rx_number: rxNumber,
       ndc,
       drug_name: drugName,
       quantity: quantity || 1,
-      fill_date: fillDate.toISOString(),
+      fill_date: fillDay,
       pbm_name: pbmName,
       bin,
       pcn,
@@ -263,8 +259,8 @@ export function parseClaimsCSV(
       mac_reimbursement: macReimbursement,
       acquisition_cost: acquisitionCost,
       underwater_amount: underwaterAmount,
-      appeal_eligible: eligible,
-      appeal_deadline: deadline.toISOString(),
+      appeal_eligible: false,
+      appeal_deadline: null,
       status: 'identified',
     });
   }

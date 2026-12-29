@@ -40,6 +40,7 @@ export interface Pharmacy {
   id: string;
   name: string;
   npi: string;
+  ncpdp: string;
   state: string;
   contact_info: {
     phone: string;
@@ -54,21 +55,22 @@ export interface Pharmacy {
 export interface Claim {
   id: string;
   pharmacy_id: string;
+  rx_number: string;
   ndc: string;
   drug_name: string;
   quantity: number;
-  fill_date: string; // ISO 8601
+  fill_date: string; // yyyy-MM-dd
   pbm_name: PBMName;
   bin: string;
   pcn: string;
   group_number: string;
   member_id: string;
-  state: string;
+  state: string; // patient's state, from the CSV
   mac_reimbursement: number; // dollars — what PBM paid
   acquisition_cost: number;  // dollars — what pharmacy paid
   underwater_amount: number; // dollars — acquisition_cost - mac_reimbursement (0 if not underwater)
-  appeal_eligible: boolean;
-  appeal_deadline: string;   // ISO 8601
+  appeal_eligible: boolean;       // underpaid, inside the deadline, not already sent
+  appeal_deadline: string | null; // yyyy-MM-dd, last day to appeal; null when no deadline could be sourced
   status: ClaimStatus;
 }
 
@@ -87,17 +89,28 @@ export interface Appeal {
   pbm_response_date: string | null;  // ISO 8601
 }
 
+export interface RuleSource {
+  label: string;
+  url: string;
+  supports: string;
+  checked: string; // yyyy-MM-dd
+}
+
 export interface PBMRule {
   id: string;
   pbm_name: PBMName;
-  state: string | null; // null = default rule; specific state = override
   submission_method: SubmissionMethod;
-  submission_target: string;         // fax number, email, or portal URL
-  required_fields: string[];
+  submission_target: string; // fax number, email, or portal URL
+  other_channels: string[];
   template_format: TemplateFormat;
-  deadline_days: number;
-  deadline_type: DeadlineType;
+  deadline_days: number | null; // null when no source gives one
+  deadline_type: DeadlineType | null;
+  deadline_basis: 'state law' | 'insurer' | 'not found';
+  deadline_note: string;
+  applies_to: string;
   notes: string;
+  unverified: string[];
+  sources: RuleSource[];
 }
 
 // --- CSV Parsing ---
@@ -123,19 +136,12 @@ export interface ParseResult {
 
 // --- Data Store ---
 
-export interface ClaimsSummary {
-  total: number;
-  underwater_count: number;
-  total_recoverable: number;
-  avg_loss: number;
-}
-
 export interface ClaimsFilter {
   pbm_name?: PBMName;
   status?: ClaimStatus;
   underwater_only?: boolean;
-  from_date?: string; // ISO 8601
-  to_date?: string;   // ISO 8601
+  from_date?: string; // yyyy-MM-dd
+  to_date?: string;   // yyyy-MM-dd
 }
 
 export interface AppealsFilter {
@@ -147,18 +153,23 @@ export interface AppealsFilter {
 // --- Recovery Metrics ---
 
 export interface PBMRecoveryMetrics {
-  recoverable: number;
+  underpaid: number;
   recovered: number;
 }
 
 export interface RecoveryMetrics {
-  total_analyzed: number;
-  underwater_identified: number;
-  total_recoverable_amount: number;
-  total_recovered_amount: number;
-  appeals_pending: number;
+  underpaid_claims: number;
+  total_underpaid: number;
+  total_recovered: number;
+  appeals_waiting: number;
   appeals_approved: number;
-  recovery_by_pbm: Record<PBMName, PBMRecoveryMetrics>;
+  by_pbm: Record<PBMName, PBMRecoveryMetrics>;
+}
+
+/** The date the app treats as today, and whether the loaded claims are the sample set. */
+export interface DataContext {
+  as_of: string; // yyyy-MM-dd
+  is_sample: boolean;
 }
 
 // --- TinyFish SSE Events (matches docs.tinyfish.ai API spec) ---

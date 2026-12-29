@@ -8,7 +8,7 @@
 //   2. Per-unit cost variance is 1.0–1.8x per drug (different manufacturers)
 //   3. State distribution reflects a Nashville TN pharmacy's patient base
 //   4. Quantities are drug-appropriate (acute vs maintenance, schedule constraints)
-//   5. PBM underwater patterns reflect real MAC pricing behavior
+//   5. How often and how deeply claims are underpaid is made up, not measured
 //
 // Usage: npx tsx scripts/generate-synthetic-data.ts
 // Output: public/sample-data/synthetic-claims.csv
@@ -20,11 +20,11 @@ import { resolve } from 'path';
 type PBMName = 'OptumRx' | 'Humana' | 'Express Scripts' | 'CVS Caremark' | 'Prime Therapeutics';
 
 // =============================================================================
-// DRUG CATALOG — NADAC-sourced per-unit acquisition costs
+// DRUG CATALOG: rough per-unit acquisition costs
 // =============================================================================
-// Per-unit costs sourced from CMS NADAC survey data and pharmacy industry
-// references. Each drug has a base NADAC per-unit cost; actual pharmacy
-// acquisition varies ~1.0–1.8x based on wholesaler, buying group, and volume.
+// Per-unit costs are rough figures in the range of the CMS NADAC survey. They
+// have not been checked against a NADAC file. Each claim multiplies them by a
+// made-up factor to stand in for wholesaler differences.
 //
 // Drug types:
 //   maintenance — chronic, typically 30/90-day fills
@@ -74,7 +74,6 @@ const DRUGS: Drug[] = [
 
   // --- High-cost generics ---
   // "High" = per-fill acquisition cost typically > $15 at standard quantities
-  // These are the drugs PBMs most aggressively under-reimburse via MAC
   { name: 'Pregabalin 75mg',           ndcPrefix: '00591', nadacPerUnit: 1.42,  type: 'maintenance', tier: 'high' },
   { name: 'Venlafaxine ER 150mg',      ndcPrefix: '68382', nadacPerUnit: 0.85,  type: 'maintenance', tier: 'high' },
   { name: 'Aripiprazole 10mg',         ndcPrefix: '65862', nadacPerUnit: 0.48,  type: 'maintenance', tier: 'high' },
@@ -116,7 +115,6 @@ function getQuantity(drugType: Drug['type']): number {
 // =============================================================================
 // A Nashville independent pharmacy serves mostly Tennessee patients, with some
 // from neighboring states (KY, AL, GA, AR, MS, VA) and occasional out-of-state.
-// AR patients are important for OptumRx email exception demo.
 
 const STATE_POOL: string[] = [
   // TN dominant (~45%)
@@ -270,14 +268,10 @@ function generateClaims(count: number): RawClaim[] {
     const daysAgo = Math.floor(randBetween(3, 60));
     const state = pick(STATE_POOL);
 
-    // ~40% of claims are underwater
-    // NCPA data shows pharmacies can see 10-20 underwater claims daily;
-    // for an independent filling 25-35 scripts/day, 30-40%+ underwater is realistic
-    // in markets with aggressive PBM MAC pricing
+    // About 40% of claims are underpaid. This share is made up for the sample.
     const isUnderwater = random() < 0.40;
 
-    // Drug selection: underwater claims skew toward higher-cost generics
-    // because PBMs under-reimburse expensive generics most aggressively
+    // Underpaid claims lean toward higher-cost generics
     let drug: Drug;
     if (isUnderwater) {
       const tierRoll = random();
@@ -301,9 +295,7 @@ function generateClaims(count: number): RawClaim[] {
     }
 
     // Quantity: appropriate to drug type
-    // Underwater maintenance claims tend to be larger fills (90-day)
-    // because the loss multiplies with quantity — pharmacies get hit hardest
-    // on large fills where the MAC hasn't been updated
+    // Underpaid maintenance claims lean toward 90-day fills
     let quantity: number;
     if (isUnderwater && drug.type === 'maintenance') {
       // 60% chance of 90-day, 25% chance of 60-day, 15% chance of 30-day
@@ -316,13 +308,9 @@ function generateClaims(count: number): RawClaim[] {
     }
 
     // Acquisition cost = per-unit cost × quantity
-    // Per-unit cost varies from NADAC base based on wholesaler, buying power
-    // Independent pharmacies typically pay NADAC to ~1.5x NADAC
-    // Underwater situations often arise when pharmacy paid above NADAC but
-    // PBM's MAC is set to NADAC or below
     const wholesalerMultiplier = isUnderwater
-      ? randBetween(1.2, 2.2) // pharmacy paid above NADAC (common for independents)
-      : randBetween(1.0, 1.6); // normal range
+      ? randBetween(1.2, 2.2)
+      : randBetween(1.0, 1.6);
     const perUnitCost = roundTo(drug.nadacPerUnit * wholesalerMultiplier, 4);
     const acquisitionCost = roundTo(perUnitCost * quantity, 2);
 
@@ -330,15 +318,10 @@ function generateClaims(count: number): RawClaim[] {
     let macReimbursement: number;
 
     if (isUnderwater) {
-      // PBMs set MAC below pharmacy's acquisition cost
-      // Real-world data shows reimbursement can be 29–92% of acquisition cost
-      // (source: PBM Watch MAC study, 2024 TechTarget analysis)
-      // Higher-cost drugs get deeper cuts (PBMs are most aggressive on these)
+      // Made-up shares of cost, with deeper cuts on higher-cost drugs
       let reimbursementRatio: number;
       if (drug.tier === 'high') {
         // Heavy underwater: 12–55% of acquisition
-        // PBMs set MACs based on lowest available NADAC but pharmacy
-        // may have paid 1.5–2x NADAC from their wholesaler
         reimbursementRatio = randBetween(0.12, 0.55);
       } else if (drug.tier === 'mid') {
         // Moderate underwater: 35–78% of acquisition
@@ -458,11 +441,6 @@ for (const c of claims) {
   stateCounts[c.state] = (stateCounts[c.state] ?? 0) + 1;
 }
 
-// AR/TN OptumRx claims
-const artnOptum = claims.filter(
-  (c) => c.pbmName === 'OptumRx' && (c.state === 'AR' || c.state === 'TN')
-);
-
 // Per-unit cost consistency check
 const drugStats: Record<string, { perUnits: number[]; quantities: number[] }> = {};
 for (const c of claims) {
@@ -483,7 +461,7 @@ console.log(`Avg loss per underwater claim: $${(totalUnderwaterAmount / underwat
 
 console.log(`\n--- PBM Breakdown ---`);
 for (const [pbm, data] of Object.entries(pbmBreakdown).sort((a, b) => b[1].amount - a[1].amount)) {
-  console.log(`  ${pbm}: ${data.total} claims, ${data.underwater} underwater, $${data.amount.toFixed(2)} recoverable`);
+  console.log(`  ${pbm}: ${data.total} claims, ${data.underwater} underwater, $${data.amount.toFixed(2)} underpaid`);
 }
 
 console.log(`\n--- State Distribution (top 10) ---`);
@@ -491,8 +469,6 @@ const sortedStates = Object.entries(stateCounts).sort((a, b) => b[1] - a[1]);
 for (const [st, ct] of sortedStates.slice(0, 10)) {
   console.log(`  ${st}: ${ct} (${((ct / claims.length) * 100).toFixed(1)}%)`);
 }
-
-console.log(`\nOptumRx AR/TN claims (email exception): ${artnOptum.length}`);
 
 console.log(`\n--- Per-Unit Cost Consistency (sample) ---`);
 const sampleDrugs = ['Atorvastatin 20mg', 'Metformin 500mg', 'Pregabalin 75mg', 'Methylphenidate ER 36mg'];

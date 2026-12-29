@@ -1,25 +1,33 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import RecoveryTracker from '@/components/RecoveryTracker';
-import type { RecoveryMetrics } from '@/types';
+import type { ApiResponse, DataContext, RecoveryMetrics } from '@/types';
 
-type LoadState = 'loading' | 'loaded' | 'error';
+type LoadState = 'loading' | 'loaded' | 'empty' | 'error';
 
 export default function RecoveryPage() {
   const [metrics, setMetrics] = useState<RecoveryMetrics | null>(null);
+  const [isSample, setIsSample] = useState(false);
   const [loadState, setLoadState] = useState<LoadState>('loading');
 
   useEffect(() => {
     async function fetchMetrics() {
       try {
-        const res = await fetch('/api/recovery');
-        const json = await res.json() as { data: RecoveryMetrics | null; error: string | null };
+        const [res, contextRes] = await Promise.all([fetch('/api/recovery'), fetch('/api/context')]);
+        const json = await res.json() as ApiResponse<RecoveryMetrics>;
+        const context = await contextRes.json() as ApiResponse<DataContext>;
 
-        if (!res.ok || json.error || !json.data) {
+        if (!res.ok || json.error || !context.data) {
           setLoadState('error');
           return;
         }
+        if (!json.data) {
+          setLoadState('empty');
+          return;
+        }
+        setIsSample(context.data.is_sample);
 
         setMetrics(json.data);
         setLoadState('loaded');
@@ -33,11 +41,11 @@ export default function RecoveryPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <main className="mx-auto max-w-7xl px-6 py-8">
+      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-gray-900">Recovery Overview</h1>
           <p className="mt-1 text-sm text-gray-500">
-            Track recovered revenue across all PBMs and monitor appeal performance.
+            What was underpaid and what appeals have brought back.
           </p>
         </div>
 
@@ -61,8 +69,17 @@ export default function RecoveryPage() {
           </div>
         )}
 
+        {loadState === 'empty' && (
+          <div className="rounded-lg border border-gray-200 bg-white p-12 text-center shadow-sm">
+            <p className="mb-4 text-sm text-gray-500">No claims loaded yet.</p>
+            <Link href="/demo" className="inline-flex rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">
+              Load sample data
+            </Link>
+          </div>
+        )}
+
         {loadState === 'loaded' && metrics && (
-          <RecoveryTracker metrics={metrics} />
+          <RecoveryTracker metrics={metrics} isSample={isSample} />
         )}
       </main>
     </div>
