@@ -94,11 +94,12 @@ export default function PatternsPage() {
               <ul className="mt-4 divide-y divide-line border-y border-line">
                 {again.slice(0, TOP / 2).map(({ won, again: fills }) => {
                   const open = fills.filter((claim) => claim.status === 'open' || claim.status === 'draft');
+                  const first = open.map((claim) => claim.lastDay).filter((last) => last !== null).sort()[0];
                   return (
                     <li key={won.id} className="py-3">
                       <div className="flex items-baseline justify-between gap-4"><strong>{won.drug}</strong><strong>{money(shortTotal(fills))}</strong></div>
                       <p className="text-sm text-soft">
-                        {won.plan} raised the price after an appeal, then underpaid {count(fills.length, 'later fill')}. {open.length > 0 ? `${open.length} can still be appealed, the first by ${formatDay(open.map((c) => c.lastDay ?? '9999').sort()[0]!, 'MMM d')}.` : 'Nothing is left to appeal.'}
+                        {won.plan} paid up after an appeal, then underpaid {count(fills.length, 'later fill')}. {open.length > 0 ? `${open.length} ${first ? `can still be appealed, the first by ${formatDay(first, 'MMM d')}` : 'may still be open, with no known deadline'}.` : 'Nothing is left to appeal.'}
                       </p>
                     </li>
                   );

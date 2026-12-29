@@ -6,10 +6,11 @@
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { get, set } from 'idb-keyval';
-import type { Answer, Appeal, Claim, Day, Pharmacy, Workspace } from '@/lib/types';
+import type { Answer, Appeal, Day, Pharmacy, Workspace } from '@/lib/types';
 import { toDay } from '@/lib/dates';
-import { draftAppeals, readAppeal, readDesk, type AppealView, type DeskClaim } from '@/lib/desk';
+import { decideReview, draftAppeals, readAppeal, readDesk, recordAnswers, sendable, undoReview, type AppealView, type DeskClaim } from '@/lib/desk';
 import { readPrices, type PriceFile, type Prices } from '@/lib/prices';
+import type { Merged } from '@/lib/import';
 import { SAMPLE_DAY, sampleClaims, sampleWorkspace } from '@/lib/sample';
 
 const SAVED_AS = 'rxrecoup-3';
@@ -34,17 +35,21 @@ interface Store {
   setDay: (day: Day) => void;
   draft: (claims: DeskClaim[]) => void;
   discard: (appealId: string) => void;
-  markSent: (appealId: string) => void;
-  markAnswered: (appealId: string, answers: Record<string, Answer>) => void;
-  markReviewAsked: (appealId: string) => void;
-  markReviewAnswered: (appealId: string, overturned: boolean) => void;
-  reopen: (appealId: string, to: 'draft' | 'sent') => void;
+  /** Each of these takes the day it really happened, which can be before today. */
+  markSent: (appealId: string, on: Day) => void;
+  markAnswered: (appealId: string, answers: Record<string, Answer>, on: Day) => void;
+  markReviewAsked: (appealId: string, on: Day) => void;
+  markReviewAnswered: (appealId: string, overturned: boolean, on: Day) => void;
+  /** Takes back the last step, for a button pressed by mistake. */
+  undo: (appealId: string, step: 'sent' | 'reviewAsked' | 'reviewAnswered') => void;
   own: Workspace | null;
-  importOwn: (pharmacy: Pharmacy, claims: Claim[], madeUp: boolean) => void;
+  importOwn: (pharmacy: Pharmacy, merged: Merged, madeUp: boolean) => void;
   switchTo: (mode: Mode) => void;
   resetSample: () => void;
   deleteOwn: () => void;
 }
+
+const tabs = typeof window === 'undefined' ? null : new BroadcastChannel(SAVED_AS);
 
 const StoreContext = createContext<Store | null>(null);
 
@@ -69,13 +74,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [failed, setFailed] = useState(false);
   const [prices, setPrices] = useState<Partial<Record<Mode, Prices>>>({});
 
+  // Another tab may have saved something newer, so this one reads it again instead of writing over it
   useEffect(() => {
-    load().then(setSaved, () => setFailed(true));
+    const read = () => { load().then(setSaved, () => setFailed(true)); };
+    read();
+    tabs?.addEventListener('message', read);
+    return () => tabs?.removeEventListener('message', read);
   }, []);
 
+  // A tab left open overnight must not show yesterday's deadlines
   useEffect(() => {
-    if (saved) set(SAVED_AS, saved).catch(() => undefined);
-  }, [saved]);
+    const check = () => setSaved((now) => {
+      const today = toDay(new Date());
+      return now?.own && now.own.day !== today ? { ...now, own: { ...now.own, day: today } } : now;
+    });
+    const timer = setInterval(check, 60_000);
+    document.addEventListener('visibilitychange', check);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', check); };
+  }, []);
 
   const mode = saved?.mode;
   useEffect(() => {
@@ -94,9 +110,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const currentPrices = prices[saved.mode] ?? null;
     const desk = readDesk(workspace, currentPrices);
 
-    const change = (next: Partial<Workspace>) => setSaved({ ...saved, [saved.mode]: { ...workspace, ...next } });
-    const changeAppeal = (id: string, next: Partial<Appeal>) =>
-      change({ appeals: appeals.map((appeal) => (appeal.id === id ? { ...appeal, ...next } : appeal)) });
+    const save = (next: Saved) => {
+      setSaved(next);
+      set(SAVED_AS, next).then(() => tabs?.postMessage('saved')).catch(() => undefined);
+    };
+    const change = (next: Partial<Workspace>) => save({ ...saved, [saved.mode]: { ...workspace, ...next } });
+    const changeAppeal = (id: string, to: (appeal: Appeal) => Appeal | Appeal[]) =>
+      change({ appeals: appeals.flatMap((appeal) => (appeal.id === id ? to(appeal) : appeal)) });
 
     return {
       mode: saved.mode,
@@ -110,31 +130,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setDay: (next) => change({ day: next }),
       draft: (claims) => change({ appeals: [...draftAppeals(claims, day, () => crypto.randomUUID()), ...appeals] }),
       discard: (id) => change({ appeals: appeals.filter((appeal) => appeal.id !== id) }),
-      markSent: (id) => changeAppeal(id, { sent: day }),
-      markAnswered: (id, answers) => changeAppeal(id, { answered: day, answers }),
-      markReviewAsked: (id) => changeAppeal(id, { reviewAsked: day }),
-      markReviewAnswered: (id, overturned) => {
-        const refused = desk.filter((claim) => claim.appealId === id && claim.status === 'review');
-        const paid = Object.fromEntries(refused.map((claim): [string, Answer] => [claim.id, { result: 'paid', amount: claim.short }]));
-        const answers = appeals.find((appeal) => appeal.id === id)?.answers;
-        changeAppeal(id, { reviewAnswered: day, answers: { ...answers, ...(overturned && paid) } });
+      markSent: (id, on) => changeAppeal(id, (appeal) => ({ ...appeal, sent: on, claimIds: sendable(appeal, desk, on) })),
+      markAnswered: (id, answers, on) => changeAppeal(id, (appeal) => recordAnswers(appeal, answers, on, () => crypto.randomUUID())),
+      markReviewAsked: (id, on) => changeAppeal(id, (appeal) => ({ ...appeal, reviewAsked: on })),
+      markReviewAnswered: (id, overturned, on) => changeAppeal(id, (appeal) => decideReview(appeal, desk, overturned, on)),
+      undo: (id, step) => changeAppeal(id, (appeal) => (step === 'reviewAnswered' ? undoReview(appeal) : { ...appeal, [step]: null })),
+      importOwn: (ownPharmacy, { claims }, madeUp) => {
+        const kept = saved.own?.madeUp === madeUp ? saved.own.appeals : []; // practice claims are never mixed with real ones
+        const known = new Set(claims.map((claim) => claim.id));
+        const left = kept.map((appeal) => ({ ...appeal, claimIds: appeal.claimIds.filter((id) => known.has(id)) })).filter((appeal) => appeal.claimIds.length > 0);
+        save({ ...saved, mode: 'own', own: { madeUp, pharmacy: ownPharmacy, claims, appeals: left, day: toDay(new Date()) } });
       },
-      reopen: (id, to) => changeAppeal(id, to === 'draft' ? { sent: null } : { answered: null, answers: {}, reviewAsked: null, reviewAnswered: null }),
-      importOwn: (ownPharmacy, claims, madeUp) => {
-        const kept = saved.own?.madeUp === madeUp ? saved.own : null; // practice claims are never mixed with real ones
-        const known = new Set(kept?.claims.map((claim) => claim.id));
-        const own = {
-          madeUp,
-          pharmacy: ownPharmacy,
-          claims: [...(kept?.claims ?? []), ...claims.filter((claim) => !known.has(claim.id))],
-          appeals: kept?.appeals ?? [],
-          day: toDay(new Date()),
-        };
-        setSaved({ ...saved, mode: 'own', own });
-      },
-      switchTo: (next) => setSaved({ ...saved, mode: next === 'own' && !saved.own ? 'sample' : next }),
-      resetSample: () => { freshSample().then((sample) => setSaved({ ...saved, sample }), () => setFailed(true)); },
-      deleteOwn: () => setSaved({ ...saved, mode: 'sample', own: null }),
+      switchTo: (next) => save({ ...saved, mode: next === 'own' && !saved.own ? 'sample' : next }),
+      resetSample: () => { freshSample().then((sample) => save({ ...saved, sample }), () => setFailed(true)); },
+      deleteOwn: () => save({ ...saved, mode: 'sample', own: null }),
     };
   }, [saved, prices]);
 

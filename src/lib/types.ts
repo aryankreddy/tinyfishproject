@@ -34,17 +34,21 @@ export interface Claim {
   plan: Plan;
   bin: string;
   pcn: string;
-  paid: number; // dollars the plan paid
+  paid: number; // dollars the pharmacy received, the patient's share included when the export lists it
+  patient?: number; // the patient's share of `paid`
   cost: number; // dollars the pharmacy paid for the drug
 }
 
-export type Answer = { result: 'paid'; amount: number } | { result: 'refused' };
+/** `byState` marks a win the state ordered, and holds what the plan had paid before that. */
+export type Answer = { result: 'paid'; amount: number; byState?: number } | { result: 'refused' };
 
 /** One file sent to one plan. It can cover many claims, and each claim gets its own answer. */
 export interface Appeal {
   id: string;
   plan: Plan;
   claimIds: string[];
+  /** Every claim in the letter that went out. Differs from `claimIds` once a partly answered appeal is split. */
+  sentWith?: string[];
   created: Day;
   sent: Day | null;
   answered: Day | null;

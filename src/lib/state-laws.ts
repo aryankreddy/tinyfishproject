@@ -7,9 +7,16 @@ import type { Period } from '@/lib/types';
 
 export const LAWS_CHECKED = '2026-12-29';
 
+export interface Link {
+  label: string;
+  url: string;
+}
+
 export interface Review {
   who: string;
   within: Period;
+  /** Where to file, when it was found. */
+  form?: Link;
   citation: string;
   url: string;
 }
@@ -18,6 +25,8 @@ export interface StateLaw {
   name: string;
   /** Null when the state sets no window a pharmacy can count on. */
   window: Period | null;
+  /** True when the plan's published window conflicts with the law, so neither gives a date to trust. */
+  contractOnly?: true;
   /** True when the law sets a minimum, so the contract may give longer. */
   minimum?: boolean;
   /** What the law counts from. The app always counts from the fill date, the earliest of these. */
@@ -28,8 +37,11 @@ export interface StateLaw {
   lateAnswerWins?: { citation: string; url: string };
   /** Who a pharmacy can turn to after a refusal. Only filled in where it was checked. */
   review?: Review;
+  /** What must reach the plan with the appeal, besides the invoices, before its time to answer starts. */
+  startsWith?: { form: Link; certify: string };
   citation: string;
   url: string;
+  also?: Link;
   note?: string;
 }
 
@@ -83,7 +95,8 @@ export const STATE_LAWS: Record<string, StateLaw> = {
       who: 'the Louisiana Commissioner of Insurance', within: { days: 15, unit: 'business' },
       citation: 'La. R.S. 22:1865', url: 'https://legis.la.gov/legis/Law.aspx?d=919539',
     },
-    citation: 'La. R.S. 22:1865 and 22:1868', url: 'https://legis.la.gov/legis/Law.aspx?d=919539',
+    citation: 'La. R.S. 22:1865', url: 'https://legis.la.gov/legis/Law.aspx?d=919539',
+    also: { label: 'La. R.S. 22:1868', url: 'https://legis.la.gov/legis/Law.aspx?d=1430989' },
     note: 'One section gives 15 business days from the fill, the other 15 days from payment. The app uses 15 calendar days, the shorter.',
   },
   MN: {
@@ -91,9 +104,9 @@ export const STATE_LAWS: Record<string, StateLaw> = {
     citation: 'Minn. Stat. § 62W.08(c)', url: 'https://www.revisor.mn.gov/statutes/cite/62W.08',
   },
   MS: {
-    name: 'Mississippi', window: null, countsFrom: '', answer: { days: 30, unit: 'business' },
+    name: 'Mississippi', window: null, contractOnly: true, countsFrom: '', answer: { days: 30, unit: 'business' },
     citation: 'Miss. Code § 73-21-156(4)', url: 'https://www.mbp.ms.gov/sites/default/files/2023-09/73-21-156.pdf',
-    note: 'The law says "less than thirty (30) business days", which guarantees no minimum. Take the date from the contract.',
+    note: 'The law says "less than thirty (30) business days", which caps the time and promises no minimum. Some plans publish a longer one, so the app shows no date. Look in the contract. Read on a 2023 copy.',
   },
   MO: {
     name: 'Missouri', window: { days: 14, unit: 'calendar' }, countsFrom: 'payment', answer: { days: 14, unit: 'calendar' },
@@ -124,9 +137,14 @@ export const STATE_LAWS: Record<string, StateLaw> = {
     review: {
       who: 'the Tennessee Department of Commerce and Insurance', within: { days: 30, unit: 'calendar' },
       citation: 'Tenn. Comp. R. & Regs. 0780-01-95-.06(2)', url: 'https://www.law.cornell.edu/regulations/tennessee/Tenn-Comp-R-Regs-0780-01-95-.06',
+      form: { label: 'Where to file it', url: 'https://www.tn.gov/commerce/insurance/pbm.html' },
     },
     citation: 'Tenn. Comp. R. & Regs. 0780-01-95-.05', url: TN_TIMING,
-    note: 'The plan\'s 7 business days start once it has everything it needs, including the invoices.',
+    startsWith: {
+      form: { label: 'Tennessee\'s standard appeal form', url: 'https://www.tn.gov/content/dam/tn/commerce/documents/insurance/pbm/StandardAppealForm012023.pdf' },
+      certify: 'We certify that we have given you all invoices or other records showing our actual cost for each drug above, after all discounts, price concessions, rebates and other reductions received as of the date of this appeal.',
+    },
+    note: 'The plan\'s 7 business days start once it has a completed appeal form, the invoices, and the pharmacy\'s statement that they show its true cost.',
   },
   TX: {
     name: 'Texas', window: { days: 10, unit: 'calendar' }, countsFrom: 'the claim', answer: { days: 10, unit: 'calendar' },

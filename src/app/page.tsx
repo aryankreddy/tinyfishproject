@@ -42,10 +42,13 @@ export default function DeskPage() {
 
   const open = lists.open;
   const chosen = open.filter((claim) => ticks[claim.id] ?? claim.short >= SMALL);
+  const chosenIds = new Set(chosen.map((claim) => claim.id));
   const underpaid = desk.filter((claim) => claim.short > 0);
   const drafted = desk.filter((claim) => claim.status === 'draft'); // written but not sent, so the money is still at risk
-  const winnable = shortTotal([...open, ...drafted]);
-  const goneTomorrow = shortTotal([...open, ...drafted].filter((claim) => claim.daysLeft === 0));
+  const live = [...open, ...drafted];
+  const winnable = shortTotal(live.filter((claim) => claim.lastDay !== null));
+  const undated = shortTotal(live.filter((claim) => claim.lastDay === null)); // no source gives a deadline, so it may already be too late
+  const goneTomorrow = shortTotal(live.filter((claim) => claim.daysLeft === 0));
   const words = search.trim().toLowerCase();
   const listed = lists[view].filter((c) => !words || `${c.drug} ${c.plan} ${c.rx}`.toLowerCase().includes(words));
   const picked = desk.find((claim) => claim.id === pickedId) ?? listed[0] ?? null;
@@ -77,12 +80,13 @@ export default function DeskPage() {
           <div className="flex flex-wrap items-end justify-between gap-x-12 gap-y-5">
             <div>
               <h1 className="wide text-3xl leading-[1.08] font-extrabold tracking-tight sm:text-5xl">
-                {winnable > 0 ? <>{dollars(winnable)} can still be won back.</> : 'Nothing is left to appeal.'}
+                {winnable > 0 ? `${dollars(winnable)} can still be won back.` : undated > 0 ? `${dollars(undated)} may still be won back.` : 'Nothing is left to appeal.'}
                 {goneTomorrow >= 1 && <span className="block text-soon">{dollars(goneTomorrow)} of it is gone after today.</span>}
               </h1>
               <p className="mt-3 max-w-2xl text-lg leading-snug text-bottle-soft">
                 {pharmacy.name} was paid less than the drug cost on {underpaid.length} of {count(desk.length, 'prescription')}.
                 {lists.late.length > 0 && ` On ${lists.late.length} of them, worth ${dollars(shortTotal(lists.late))}, it is too late to object.`}
+                {undated > 0 && (winnable > 0 ? ` Another ${dollars(undated)} has no known deadline, so check those contracts.` : ' None of it has a known deadline, so check the contracts.')}
               </p>
               {drafted.length > 0 && (
                 <p className="mt-3 text-lg font-semibold">
@@ -131,7 +135,7 @@ export default function DeskPage() {
             <p className="mt-8 text-soft">{words ? `No claims match "${search.trim()}".` : view === 'open' ? 'Every open claim has been appealed.' : 'None yet.'}</p>
           )}
           {view === 'open' ? (
-            <WorkList claims={listed} pickedId={picked?.id} onPick={pick} isTicked={(c) => chosen.includes(c)} onTick={(claims, ticked) => setTicks({ ...ticks, ...Object.fromEntries(claims.map((c) => [c.id, ticked])) })} />
+            <WorkList claims={listed} pickedId={picked?.id} onPick={pick} isTicked={(c) => chosenIds.has(c.id)} onTick={(claims, ticked) => setTicks({ ...ticks, ...Object.fromEntries(claims.map((c) => [c.id, ticked])) })} />
           ) : (
             <ul className="mt-4 divide-y divide-line border-y border-line">
               {listed.map((claim) => <Row key={claim.id} claim={claim} picked={claim.id === picked?.id} onPick={pick} sticker />)}

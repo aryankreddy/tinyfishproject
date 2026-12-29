@@ -8,6 +8,7 @@ import type { DeskClaim } from '@/lib/desk';
 import { shortTotal } from '@/lib/desk';
 import { addDay, daysBetween, formatDay } from '@/lib/dates';
 import { count, dollars, money } from '@/lib/money';
+import { stateName } from '@/lib/state-laws';
 import { SAMPLE_LAST_DAY } from '@/lib/sample';
 import { useStore } from '@/components/store';
 
@@ -27,7 +28,7 @@ function monthTicks(start: Day, end: Day): Day[] {
 }
 
 export default function Timeline({ onPick }: { onPick: (claim: DeskClaim) => void }) {
-  const { mode, desk, workspace: { day }, earliestDay, setDay } = useStore();
+  const { mode, desk, workspace: { day, pharmacy }, earliestDay, setDay } = useStore();
   const placed = desk.filter((claim) => claim.short > 0 && claim.lastDay !== null);
   const undated = desk.filter((claim) => claim.status === 'open' && claim.lastDay === null).length;
   const deadlines = placed.map((claim) => claim.lastDay!).sort();
@@ -68,7 +69,7 @@ export default function Timeline({ onPick }: { onPick: (claim: DeskClaim) => voi
         className="relative @container"
         style={{ height: HEIGHT }}
       >
-        <div className="absolute inset-y-0 left-0 bg-bottle-deep" style={{ width: `${today}%` }} />
+        {placed.length > 0 && <div className="absolute inset-y-0 left-0 bg-bottle-deep" style={{ width: `${today}%` }} />}
         {blocks.map(({ claim, x, y, height }) => (
           <div
             key={claim.id}
@@ -79,7 +80,7 @@ export default function Timeline({ onPick }: { onPick: (claim: DeskClaim) => voi
           />
         ))}
         <div className="pointer-events-none absolute inset-y-0 w-0.5 bg-white" style={{ left: `${today}%` }}>
-          <span className="absolute top-0 right-2 whitespace-nowrap text-sm font-medium text-bottle-soft">Too late</span>
+          {placed.length > 0 && <span className="absolute top-0 right-2 whitespace-nowrap text-sm font-medium text-bottle-soft">Too late</span>}
           <span className="absolute top-0 left-2 whitespace-nowrap text-sm font-semibold text-white">Today, {formatDay(day, 'MMM d')}</span>
         </div>
       </div>
@@ -108,14 +109,15 @@ export default function Timeline({ onPick }: { onPick: (claim: DeskClaim) => voi
         ))}
       </div>
 
-      <figcaption className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-bottle-soft">
+      {placed.length === 0 && undated > 0 && <figcaption className="mt-3 text-white">Nothing can be drawn, because no last day is known for these claims in {stateName(pharmacy.state)}.</figcaption>}
+      {placed.length > 0 && <figcaption className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-bottle-soft">
         <span>Each block is one underpaid prescription, on its last day to appeal. Taller means more money.</span>
         {undated > 0 && <span className="text-white">{count(undated, 'open claim')} with no known deadline {undated === 1 ? 'is' : 'are'} not drawn.</span>}
         <Key color="bg-soon">Closes by tomorrow</Key>
         <Key color="bg-open">Still open</Key>
         <Key color="bg-sent">Appealed, {count(appealed.length, 'claim')}</Key>
         <Key color="bg-lost">Too late, {count(late.length, 'claim')}{before > 0 && ` (${before} before ${formatDay(firstShown, 'MMM d')})`}</Key>
-      </figcaption>
+      </figcaption>}
     </figure>
   );
 }

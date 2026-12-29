@@ -25,6 +25,7 @@ export function StatusSticker({ claim }: { claim: DeskClaim }) {
     case 'late': return <Sticker tone="plain">Too late</Sticker>;
     case 'sent': return <Sticker tone="good">Appeal sent</Sticker>;
     case 'won': return <Sticker tone="good">Won {money(claim.won)}</Sticker>;
+    case 'part': return <Sticker tone="stop">Paid {money(claim.won)} of {money(claim.short)}</Sticker>;
     case 'refused': return <Sticker tone="stop">Refused</Sticker>;
     case 'review': return <Sticker tone="good">With the state</Sticker>;
     case 'draft':

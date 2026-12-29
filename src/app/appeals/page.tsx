@@ -112,7 +112,8 @@ function StageSticker({ view, day }: { view: AppealView; day: string }) {
   }
   if (view.stage === 'overdue') return <Sticker tone="soon">Was due {formatDay(view.answerDue!, 'MMM d')}</Sticker>;
   if (view.stage === 'waiting') return <Sticker tone="plain">{view.answerDue ? `Due ${formatDay(view.answerDue, 'MMM d')}` : `Sent ${formatDay(view.appeal.sent!, 'MMM d')}`}</Sticker>;
-  const canReview = view.refused.some((claim) => claim.status === 'refused') && view.reviewBy !== null && view.reviewBy >= day;
-  if (canReview) return <Sticker tone="soon">{view.refused.length} refused, act by {formatDay(view.reviewBy!, 'MMM d')}</Sticker>;
+  const canReview = view.owed.some((claim) => claim.status !== 'review') && !view.appeal.reviewAnswered && view.reviewBy !== null && view.reviewBy >= day;
+  if (canReview) return <Sticker tone="soon">{view.owed.length} short, act by {formatDay(view.reviewBy!, 'MMM d')}</Sticker>;
+  if (view.owed.some((claim) => claim.status === 'review')) return <Sticker tone="good">With the state</Sticker>;
   return view.won > 0 ? <Sticker tone="good">Won {money(view.won)}</Sticker> : <Sticker tone="stop">Refused</Sticker>;
 }

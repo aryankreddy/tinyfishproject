@@ -2,7 +2,7 @@
 // left to appeal, and what happened to it since. Nothing here is stored, so
 // changing the state or the day changes everything at once.
 
-import type { Appeal, Claim, Day, Period, Plan, Workspace } from '@/lib/types';
+import type { Answer, Appeal, Claim, Day, Period, Plan, Workspace } from '@/lib/types';
 import { addPeriod, addPeriodWithHolidays, daysBetween } from '@/lib/dates';
 import { round, total } from '@/lib/money';
 import { averageCost, type Prices } from '@/lib/prices';
@@ -20,6 +20,7 @@ export interface Window {
 export function appealWindow(plan: Plan, state: string): Window {
   const law = STATE_LAWS[state];
   if (law?.window) return { period: law.window, from: 'state' };
+  if (law?.contractOnly) return { period: null, from: null };
   const own = PLAN_RULES[plan].window;
   return { period: own, from: own ? 'plan' : null };
 }
@@ -39,8 +40,9 @@ export type Status =
   | 'draft' // in an appeal that has not been sent
   | 'sent'
   | 'won'
+  | 'part' // the plan paid some of it, but still less than the drug cost
   | 'refused'
-  | 'review'; // refused, then taken to the state
+  | 'review'; // refused or paid in part, then taken to the state
 
 export interface DeskClaim extends Claim {
   short: number; // what the pharmacy lost, 0 when it lost nothing
@@ -54,10 +56,10 @@ export interface DeskClaim extends Claim {
   evidence: 'strong' | 'weak' | null;
 }
 
-function statusOf(claim: Claim, appeal: Appeal | undefined, last: Day | null, day: Day): Status {
+function statusOf(claim: Claim, short: number, appeal: Appeal | undefined, last: Day | null, day: Day): Status {
   const answer = appeal?.answers[claim.id];
-  if (answer?.result === 'paid') return 'won';
-  if (answer?.result === 'refused') return appeal?.reviewAsked && !appeal.reviewAnswered ? 'review' : 'refused';
+  if (answer?.result === 'paid' && answer.amount >= short) return 'won';
+  if (answer) return appeal?.reviewAsked && !appeal.reviewAnswered ? 'review' : answer.result === 'paid' ? 'part' : 'refused';
   if (appeal?.sent) return 'sent';
   if (last !== null && last < day) return 'late';
   return appeal ? 'draft' : 'open';
@@ -78,7 +80,7 @@ export function readDesk({ claims, appeals, pharmacy, day }: Workspace, prices: 
         short,
         lastDay: last,
         daysLeft: last === null ? null : daysBetween(day, last),
-        status: short === 0 ? 'fine' : statusOf(claim, appeal, last, day),
+        status: short === 0 ? 'fine' : statusOf(claim, short, appeal, last, day),
         appealId: appeal?.id ?? null,
         won: answer?.result === 'paid' ? answer.amount : 0,
         average,
@@ -104,7 +106,10 @@ export type Stage = 'draft' | 'waiting' | 'overdue' | 'answered';
 
 export interface AppealView {
   appeal: Appeal;
+  /** For a draft, only the claims that can still be sent. */
   claims: DeskClaim[];
+  /** How many claims a draft lost because their last day passed. */
+  dropped: number;
   short: number;
   won: number;
   stage: Stage;
@@ -113,30 +118,34 @@ export interface AppealView {
   /** The first deadline among a draft's claims. */
   sendBy: Day | null;
   answerDue: Day | null;
-  refused: DeskClaim[];
+  /** Claims the plan refused, or paid but still below cost. */
+  owed: DeskClaim[];
   /** The last day to take a refusal to the state, where that was checked. */
   reviewBy: Day | null;
 }
 
 export function readAppeal(appeal: Appeal, desk: DeskClaim[], state: string, day: Day): AppealView {
   const ids = new Set(appeal.claimIds);
-  const claims = desk.filter((claim) => ids.has(claim.id)).sort((a, b) => b.short - a.short);
+  const all = desk.filter((claim) => ids.has(claim.id)).sort((a, b) => b.short - a.short);
   const law: StateLaw | undefined = STATE_LAWS[state];
   const answerDue = appeal.sent && law?.answer ? addPeriodWithHolidays(appeal.sent, law.answer) : null;
-  const live = claims.filter((claim) => claim.status === 'draft');
-  const refused = claims.filter((claim) => claim.status === 'refused' || claim.status === 'review');
+  const live = all.filter((claim) => claim.status === 'draft');
+  const expired = !appeal.sent && live.length === 0;
+  const claims = appeal.sent || expired ? all : live;
+  const owed = claims.filter((claim) => claim.status === 'refused' || claim.status === 'part' || claim.status === 'review');
 
   return {
     appeal,
     claims,
+    dropped: all.length - claims.length,
     short: shortTotal(claims),
     won: total(claims.map((claim) => claim.won)),
     stage: appeal.answered ? 'answered' : !appeal.sent ? 'draft' : answerDue && answerDue < day ? 'overdue' : 'waiting',
-    expired: !appeal.sent && live.length === 0,
+    expired,
     sendBy: live.map((claim) => claim.lastDay).filter((last) => last !== null).sort()[0] ?? null,
     answerDue,
-    refused,
-    reviewBy: refused.length > 0 && appeal.answered && law?.review ? addPeriod(appeal.answered, law.review.within) : null,
+    owed,
+    reviewBy: owed.length > 0 && appeal.answered && law?.review ? addPeriod(appeal.answered, law.review.within) : null,
   };
 }
 
@@ -147,6 +156,40 @@ export function draftAppeals(claims: DeskClaim[], day: Day, newId: () => string)
     id: newId(), plan, claimIds: group.map((claim) => claim.id),
     created: day, sent: null, answered: null, answers: {}, reviewAsked: null, reviewAnswered: null,
   }));
+}
+
+/** The claims of an appeal that could be sent on a day: filled by then, and not past their last day. */
+export function sendable(appeal: Appeal, desk: DeskClaim[], on: Day): string[] {
+  const ids = new Set(appeal.claimIds);
+  return desk.filter((claim) => ids.has(claim.id) && claim.filled <= on && (claim.lastDay === null || claim.lastDay >= on)).map((claim) => claim.id);
+}
+
+/** Records the plan's answers. Claims it has not answered yet become an appeal of their own, so each one keeps its own dates. */
+export function recordAnswers(appeal: Appeal, answers: Record<string, Answer>, on: Day, newId: () => string): Appeal[] {
+  const answered = appeal.claimIds.filter((id) => answers[id]);
+  const waiting = appeal.claimIds.filter((id) => !answers[id]);
+  if (answered.length === 0) return [appeal];
+  const sentWith = waiting.length > 0 ? { sentWith: appeal.sentWith ?? appeal.claimIds } : {};
+  const done: Appeal = {
+    ...appeal, ...sentWith, claimIds: answered, answered: on, answers: Object.fromEntries(answered.map((id) => [id, answers[id]!])),
+  };
+  return waiting.length === 0 ? [done] : [done, { ...appeal, ...sentWith, id: newId(), claimIds: waiting, answered: null, answers: {}, reviewAsked: null, reviewAnswered: null }];
+}
+
+/** What the state's decision does to an appeal. A win pays the rest of what each claim was short. */
+export function decideReview(appeal: Appeal, desk: DeskClaim[], overturned: boolean, on: Day): Appeal {
+  const paid = desk
+    .filter((claim) => claim.appealId === appeal.id && claim.status === 'review')
+    .map((claim): [string, Answer] => [claim.id, { result: 'paid', amount: claim.short, byState: claim.won }]);
+  return { ...appeal, reviewAnswered: on, answers: { ...appeal.answers, ...(overturned && Object.fromEntries(paid)) } };
+}
+
+export function undoReview(appeal: Appeal): Appeal {
+  const before = ([id, answer]: [string, Answer]): [string, Answer] => {
+    if (answer.result === 'refused' || answer.byState === undefined) return [id, answer];
+    return [id, answer.byState > 0 ? { result: 'paid', amount: answer.byState } : { result: 'refused' }];
+  };
+  return { ...appeal, reviewAnswered: null, answers: Object.fromEntries(Object.entries(appeal.answers).map(before)) };
 }
 
 // --- Patterns ---
@@ -196,7 +239,7 @@ export function drugPatterns(desk: DeskClaim[]): DrugPattern[] {
       const average = under[0]?.average ?? null;
       return {
         plan: first.plan, drug: first.drug, ndc: first.ndc, fills: fills.length, underpaid: under.length, short: shortTotal(under),
-        open: under.filter((claim) => claim.status === 'open').length,
+        open: under.filter((claim) => claim.status === 'open' && claim.lastDay !== null).length,
         paidPerUnit: total(under.map((claim) => claim.paid)) / units,
         costPerUnit: total(under.map((claim) => claim.cost)) / units,
         averagePerUnit: average === null ? null : average / under[0]!.quantity,

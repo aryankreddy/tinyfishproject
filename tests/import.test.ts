@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { guessColumns, missingColumns, readClaims, readTable, tableFrom, unknownPlans } from '@/lib/import';
+import { guessColumns, missingColumns, readClaims, readTable, tableFrom, bestTable, mergeClaims, planNames } from '@/lib/import';
 import { practiceFile } from '@/lib/practice';
 import { sampleClaims } from '@/lib/sample';
 import { CSV } from './helpers';
@@ -75,9 +75,60 @@ test('the practice file needs a person to match two things, and then accounts fo
   const columns = guessColumns(table.headers);
   assert.deepEqual(missingColumns(columns), ['paid']);
   const matched = { ...columns, paid: table.headers.indexOf('TP Remit Amt') };
-  assert.deepEqual(unknownPlans(table, matched).map((p) => p.name), ['BLUECROSS TN']);
+  assert.deepEqual(planNames(table, matched).filter((p) => !p.guess).map((p) => p.name), ['BLUECROSS TN']);
   const { claims, skipped } = readClaims(table, matched, { 'BLUECROSS TN': 'Prime Therapeutics' });
   assert.equal(claims.length + skipped.length, table.rows.length);
   assert.ok(claims.length > 145);
   assert.ok(claims.every((claim) => claim.filled < '2026-12-29'));
+});
+
+test('a rebilled claim survives when the newest row comes first', () => {
+  const row = (paid: string, quantity = 30) => `1,00093720198,A,${quantity},02/03/2026,Humana,${paid},10`;
+  assert.deepEqual(read(row('7.00'), row('-5.00', -30), row('5.00')).claims.map((c) => c.paid), [7]);
+  assert.deepEqual(read(row('5.00'), row('-5.00', -30), row('7.00')).claims.map((c) => c.paid), [7]);
+  // With no amount to match on, the order of the dates says which claim is the older one
+  const newer = '9,00093720198,B,30,02/09/2026,Humana,5,10';
+  const older = '8,00093720198,B,30,02/01/2026,Humana,5,10';
+  assert.ok(read(newer, row('7.00'), row('0', -30), row('5.00'), older).claims.some((c) => c.paid === 7));
+  assert.ok(read(older, row('5.00'), row('0', -30), row('7.00'), newer).claims.some((c) => c.paid === 7));
+});
+
+test('a second file cancels, corrects and repeats what is already saved', () => {
+  const saved = read('1,00093720198,A,30,02/03/2026,Humana,5,10', '2,00093720198,A,30,02/03/2026,Humana,5,60', '3,00093720198,A,30,02/03/2026,Humana,5,10', '4,00093720198,A,30,02/03/2026,Humana,5,10').claims;
+  const next = read(
+    '1,00093720198,A,-30,02/03/2026,Humana,-5,10', // cancelled on its own
+    '2,00093720198,A,30,02/03/2026,Humana,5,20.5', // cost corrected
+    '3,00093720198,A,30,02/03/2026,Humana,5,10', // the same again
+    '4,00093720198,A,30,02/03/2026,Humana,5,10', '4,00093720198,A,-30,02/03/2026,Humana,-5,10', // repeated and cancelled in the new file
+    '5,00093720198,A,30,02/03/2026,Humana,5,10', // new
+    '6,00093720198,A,-30,02/03/2026,Humana,-5,10', // cancels nothing
+  );
+  const merged = mergeClaims(saved, next);
+  assert.deepEqual([merged.added, merged.changed, merged.same, merged.cancelled, merged.unmatched], [1, 1, 1, 2, [8]]);
+  assert.deepEqual(merged.claims.map((c) => c.rx), ['2', '3', '5']);
+  assert.equal(merged.claims[0]!.cost, 20.5);
+});
+
+test('the patient\'s share counts as money the pharmacy received', () => {
+  const table = readTable(`${HEAD},Copay\n1,00093720198,A,30,02/03/2026,Humana,1.00,5.00,10.00\n2,00093720198,A,30,02/03/2026,Humana,1.00,5.00,\n3,00093720198,A,30,02/03/2026,Humana,1.00,5.00,free`)!;
+  const { claims, skipped } = readClaims(table, guessColumns(table.headers));
+  assert.deepEqual(claims.map((c) => [c.paid, c.patient]), [[11, 10], [1, undefined]]);
+  assert.match(skipped[0]!.reason, /"free"/);
+});
+
+test('only Prime Therapeutics itself is taken for Prime, and a guess can be overruled', () => {
+  const row = (rx: number, plan: string) => `${rx},00093720198,A,30,02/03/2026,${plan},5,10`;
+  const table = readTable([HEAD, row(1, 'TRICARE PRIME'), row(2, 'PRIME THERAPEUTICS'), row(3, 'Prime'), row(4, 'HUMANA MILITARY')].join('\n'))!;
+  assert.deepEqual(planNames(table, guessColumns(table.headers)).map((p) => p.guess), [null, 'Prime Therapeutics', 'Prime Therapeutics', 'Humana']);
+  assert.deepEqual(readClaims(table, guessColumns(table.headers), { 'HUMANA MILITARY': null }).claims.map((c) => c.rx), ['2', '3']);
+});
+
+test('a claim filled after today is named, not hidden', () => {
+  const table = readTable(`${HEAD}\n1,00093720198,A,30,02/03/2026,Humana,1,5`)!;
+  assert.match(readClaims(table, guessColumns(table.headers), {}, '2026-02-02').skipped[0]!.reason, /after today/);
+});
+
+test('a workbook with a cover page still finds the claims', () => {
+  const table = bestTable([[['Main Street', 'Report'], ['Printed', 'today']], [HEAD.split(','), ['1', '00093720198', 'A', '30', '2026-02-03', 'Humana', '1', '5']]]);
+  assert.equal(table!.headers[0], 'Rx Number');
 });

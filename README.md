@@ -30,10 +30,10 @@ npm run build
 ## What it does
 
 - **Desk.** Every underpaid claim is a block standing on its last day to appeal. Change the state or move the day, and the blocks move with the law. Tick claims and it writes one appeal for each plan.
-- **Appeals.** Shows the real letter or spreadsheet before you download it, where to send it, and which invoices to attach. It then tracks the day an answer is due, what was paid, and what was refused. Where a state reviews refusals, it writes the summary for the state. In Tennessee, where a late answer counts as a win for the pharmacy, it writes that letter too.
+- **Appeals.** Shows the real letter or spreadsheet before you download it, where to send it, and what to attach. It then tracks the day an answer is due and what was paid, refused or paid only in part. Where a state reviews refusals, it writes the summary for the state. In Tennessee, where a late answer counts as a win for the pharmacy, it writes that letter too.
 - **Patterns.** Shows drugs that one plan keeps underpaying, and drugs that were underpaid again after a won appeal.
 - **Rules.** Lists every deadline with a link to its source, and says what could not be confirmed.
-- **Add claims.** Reads a CSV or Excel export. It guesses the columns, asks about what it cannot place, and gives a reason for every row it skips. There is a messy practice file to try.
+- **Add claims.** Reads a CSV or Excel export. It guesses the columns, asks about what it cannot place, and gives a reason for every row it skips. A later file adds to the first one, corrects changed costs, and takes out cancelled claims. There is a messy practice file to try.
 
 ![An appeal, with the letter the plan would get](docs/screenshots/appeal-laptop.jpg)
 
@@ -49,7 +49,7 @@ Everything runs in the browser. Claims are not uploaded, and are saved in that b
 | `src/lib/documents.ts` | Writes the letters and the OptumRx spreadsheet |
 | `src/lib/prices.ts` | Compares a payment with the national average cost |
 
-State law sets the deadline. If it has none, or the state was not checked, the plan's own deadline is used. If neither gives one, the app says so and shows no date.
+State law sets the deadline. If it has none, or the state was not checked, the plan's own deadline is used. If neither gives one, the app says so and shows no date. Mississippi shows none either, because some plans publish a longer deadline than its law allows.
 
 ## What is real and what is made up
 
@@ -63,6 +63,8 @@ State law sets the deadline. If it has none, or the state was not checked, the p
 
 - 18 states were checked. California and Georgia were read on unofficial copies. This is not legal advice.
 - State law may not apply to federal or self-funded plans, and the app cannot tell which claims those are.
+- The amount paid has to include the patient's copay, or have it in a column of its own. Otherwise a claim can look underpaid when it was not.
+- Tennessee also wants an appeal form for each claim. The app links to the form but does not fill it in, because the form asks for patient details that the app does not collect.
 - Deadlines are counted from the fill date and do not skip holidays, so they can show a little early. A contract may give longer.
 - The letters use the app's own layout, and no plan has reviewed them. OptumRx only accepts its own spreadsheet, so the rows have to be pasted into it. CVS Caremark takes appeals through a form in its portal.
 - There is no sign-in. Anyone using the same browser can see the claims saved in it.

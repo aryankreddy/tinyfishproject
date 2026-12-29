@@ -13,12 +13,13 @@ const PAGES = [
 
 export default function Header() {
   const path = usePathname();
-  const { mode, own, switchTo } = useStore();
+  const { mode, own, workspace: { madeUp }, switchTo } = useStore();
 
   return (
     <header className="on-bottle bg-bottle text-white">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-8 gap-y-1 px-4 pt-3 pb-2 sm:px-8">
         <Link href="/" className="wide text-lg font-extrabold tracking-tight">RxRecoup</Link>
+        {madeUp && (path === '/appeals' || path === '/patterns') && <span className="narrow -ml-4 rounded-[3px] bg-white px-2 py-0.5 text-sm font-bold text-ink">Sample data</span>}
         <nav aria-label="Pages" className="order-last -mx-3 flex w-full sm:order-none sm:mx-0 sm:w-auto">
           {PAGES.map(({ href, name }) => (
             <Link

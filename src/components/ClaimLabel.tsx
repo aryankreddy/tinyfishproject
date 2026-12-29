@@ -25,7 +25,7 @@ export default function ClaimLabel({ claim }: { claim: DeskClaim }) {
       </p>
 
       <dl className="mt-5 space-y-3">
-        <Bar label={`${claim.plan} paid`} amount={claim.paid} most={most} color="bg-soon" />
+        <Bar label={claim.patient ? `${claim.plan} and the patient paid` : `${claim.plan} paid`} amount={claim.paid} most={most} color="bg-soon" />
         {claim.average !== null && <Bar label="Average US pharmacy's cost" amount={claim.average} most={most} color="bg-soft/50" />}
         <Bar label="Your cost" amount={claim.cost} most={most} color="bg-bottle" />
       </dl>
@@ -82,7 +82,7 @@ function Deadline({ claim, state }: { claim: DeskClaim; state: string }) {
   if (!period || !claim.lastDay) {
     return (
       <Point title="No known deadline">
-        {law ? `${law.name} sets no usable window. ` : `${stateName(state)} law has not been checked. `}{rule.windowNote} Look in your contract, and send it soon.
+        {law ? `${law.name} law gives no date to rely on. ` : `${stateName(state)} law has not been checked. `}{rule.windowNote} Look in your contract, and send it soon.
       </Point>
     );
   }

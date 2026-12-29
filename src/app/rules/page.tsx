@@ -37,7 +37,8 @@ export default function RulesPage() {
                 <p><span className="text-soft md:hidden">Appeal in: </span>{law.window ? `${law.minimum ? 'At least ' : ''}${periodText(law.window)}` : 'No fixed time'}</p>
                 <p><span className="text-soft md:hidden">Answer in: </span>{law.answer ? periodText(law.answer) : 'Not set'}</p>
                 <div className="text-[15px]">
-                  <Source url={law.url}>{law.citation}</Source>
+                  <Source url={law.url}>{law.citation}</Source>{law.also && <>, <Source url={law.also.url}>{law.also.label}</Source></>}
+                  {law.startsWith && <>, <Source url={law.startsWith.form.url}>appeal form</Source></>}
                   {law.note && <p className="text-soft">{law.note}</p>}
                   {law.review && <p className="text-soft">After a refusal, {periodText(law.review.within)} to go to {law.review.who}. <Source url={law.review.url}>{law.review.citation}</Source></p>}
                   {law.lateAnswerWins && <p className="text-soft">A late answer counts as a win for the pharmacy.</p>}
@@ -45,7 +46,7 @@ export default function RulesPage() {
               </li>
             ))}
           </ul>
-          <p className="mt-3 text-soft">The other states have not been checked. There, the app uses each plan&apos;s own deadline.</p>
+          <p className="mt-3 text-soft">The other states have not been checked. There, the app uses each plan&apos;s own deadline, or shows none.</p>
         </section>
 
         <section className="mt-12">

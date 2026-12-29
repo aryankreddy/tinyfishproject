@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addPeriodWithHolidays } from '@/lib/dates';
-import { draftAppeals, lastDay, paidShortAgain, readAppeal, readDesk, shortTotal, workOrder } from '@/lib/desk';
+import { decideReview, draftAppeals, lastDay, paidShortAgain, readAppeal, readDesk, recordAnswers, sendable, shortTotal, undoReview, workOrder } from '@/lib/desk';
 import { STATE_LAWS } from '@/lib/state-laws';
 import type { Appeal, Claim, Workspace } from '@/lib/types';
 import { CSV, PHARMACY, PRICES, claim, sample } from './helpers';
@@ -93,4 +93,40 @@ test('underpaying a drug again after a win is noticed', () => {
   const claims = desk([claim({ filled: '2026-02-10' }), claim({ rx: '2', filled: '2026-02-20' }), claim({ rx: '3', filled: '2026-02-12' })], [won]);
   const [again] = paidShortAgain(claims, [won]);
   assert.deepEqual(again!.again.map((c) => c.rx), ['2']); // the February 12 fill came before the answer
+});
+
+test('a draft shows only the claims that can still go out, and sending it leaves the rest behind', () => {
+  const both = appeal({ claimIds: ['1000001', '2'] });
+  const claims = desk([claim(), claim({ rx: '2', filled: '2026-02-17' })], [both], '2026-02-27'); // the second closed on February 26
+  const view = readAppeal(both, claims, 'TN', '2026-02-27');
+  assert.deepEqual([view.claims.map((c) => c.id), view.dropped, view.short], [['1000001'], 1, 7.5]);
+  assert.deepEqual(sendable(both, claims, '2026-02-27'), ['1000001']);
+  assert.deepEqual(sendable(both, claims, '2026-02-26'), ['1000001', '2']); // it really went out the day before
+  assert.deepEqual(sendable(both, claims, '2026-02-18'), ['2']); // the other was not filled yet
+});
+
+test('a part payment is not a win, and can go to the state for the rest', () => {
+  const part = appeal({ sent: '2026-02-21', answered: '2026-02-26', answers: { 1000001: { result: 'paid', amount: 0.01 } } });
+  const read = (a: Appeal) => readAppeal(a, desk([claim()], [a]), 'TN', '2026-02-26');
+  assert.equal(read(part).claims[0]!.status, 'part');
+  assert.equal(read(part).owed.length, 1);
+  assert.equal(read(part).reviewBy, '2026-03-28');
+  const asked = { ...part, reviewAsked: '2026-02-26' };
+  const won = decideReview(asked, desk([claim()], [asked]), true, '2026-02-26');
+  assert.equal(read(won).won, 7.5);
+  assert.equal(read(won).claims[0]!.status, 'won');
+  assert.deepEqual(undoReview(won), asked); // a mistaken press can be taken back
+});
+
+test('claims not answered yet keep waiting in their own appeal', () => {
+  const sent = appeal({ claimIds: ['1000001', '2'], sent: '2026-02-21' });
+  const [done, waiting] = recordAnswers(sent, { 1000001: { result: 'refused' } }, '2026-02-25', () => 'b');
+  assert.deepEqual([done!.claimIds, done!.answered, done!.id], [['1000001'], '2026-02-25', 'a']);
+  assert.deepEqual([waiting!.claimIds, waiting!.answered, waiting!.sent, waiting!.id], [['2'], null, '2026-02-21', 'b']);
+  assert.deepEqual(done!.sentWith, ['1000001', '2']);
+  assert.equal(recordAnswers(sent, { 1000001: { result: 'refused' }, 2: { result: 'refused' } }, '2026-02-25', () => 'b').length, 1);
+});
+
+test('Mississippi shows no date, because plans publish a longer time than its law allows', () => {
+  for (const plan of ['Humana', 'Prime Therapeutics', 'OptumRx'] as const) assert.equal(lastDay(claim({ plan }), 'MS'), null);
 });

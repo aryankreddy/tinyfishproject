@@ -64,3 +64,20 @@ test('the state summary gives grounds, basis and relief', async () => {
   for (const part of ['Grounds:', 'Basis:', 'Relief requested:', '$9.70', 'To attach:']) assert.ok(text.includes(part), part);
   await assert.rejects(reviewFile(packet({ pharmacy: { ...PHARMACY, state: 'OH' } }), '2026-02-20'));
 });
+
+test('a Tennessee letter carries the certification the plan\'s clock waits for, and others do not', async () => {
+  const text = async (state: string) => (await pdfPages((await appealFile(packet({ pharmacy: { ...PHARMACY, state } }))).bytes)).join(' ');
+  assert.match(await text('TN'), /We certify that we have given you all invoices.*appeal form for each claim/);
+  assert.doesNotMatch(await text('OH'), /certify/);
+});
+
+test('sample rows for OptumRx say so in the row itself, because rows get pasted elsewhere', async () => {
+  const note = async (sample: boolean) => String((await readExcelFile(Buffer.from((await appealFile(packet({ plan: 'OptumRx', sample }))).bytes)))[0]!.data[12]![9]);
+  assert.match(await note(true), /SAMPLE/);
+  assert.doesNotMatch(await note(false), /SAMPLE/);
+});
+
+test('a letter says when the amounts include the patient\'s share', async () => {
+  const text = (await pdfPages((await appealFile(packet({ claims: [claim({ patient: 2 })] }))).bytes)).join(' ');
+  assert.ok(text.includes('include what the patient paid'));
+});

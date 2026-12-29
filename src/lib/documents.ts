@@ -34,6 +34,7 @@ const PAGE = { width: 612, height: 792 };
 const MARGIN = 60;
 const LINE = 16;
 const SIGN_OFF = LINE * 9;
+const CERTIFY = LINE * 4;
 const BLACK = rgb(0.05, 0.08, 0.07);
 const GRAY = rgb(0.38, 0.42, 0.4);
 const LIGHT = rgb(0.75, 0.78, 0.76);
@@ -159,7 +160,8 @@ class Letter {
     this.y -= LINE - 3;
   }
 
-  table(claims: Claim[]): void {
+  /** `after` is the height of what must stay on the same page as the total. */
+  table(claims: Claim[], after = SIGN_OFF): void {
     this.tableHeader();
     for (const claim of claims) {
       if (this.y < MARGIN + LINE) {
@@ -169,7 +171,7 @@ class Letter {
       for (const column of COLUMNS) this.cell(column, column.value(claim), this.regular);
       this.y -= LINE;
     }
-    if (this.y < MARGIN + SIGN_OFF) this.newPage(); // keeps the total with the signature
+    if (this.y < MARGIN + after) this.newPage(); // keeps the total with the signature
     this.y += 6;
     this.rule();
     this.y -= LINE - 3;
@@ -233,6 +235,11 @@ export function belowAverage(claims: Claim[], prices: Prices | null): number {
   }).length;
 }
 
+/** Says so when the amounts paid include the patient's share, so the plan can match them to its own records. */
+function patientNote(claims: Claim[]): string {
+  return claims.some((claim) => claim.patient) ? 'The amounts paid include what the patient paid. ' : '';
+}
+
 async function appealLetter({ plan, claims, pharmacy, day, prices, sample }: Packet): Promise<Uint8Array<ArrayBuffer>> {
   const rule = PLAN_RULES[plan];
   const law = STATE_LAWS[pharmacy.state];
@@ -268,7 +275,7 @@ async function appealLetter({ plan, claims, pharmacy, day, prices, sample }: Pac
 
   letter.paragraph(
     `We are appealing what you paid on ${theClaims(claims)} below. You paid less than ${claims.length === 1 ? 'the drug' : 'each drug'} cost us. ` +
-    `The total short is ${money(total(claims.map(short)))}. Please review the MAC price for each drug and adjust ${claims.length === 1 ? 'this claim' : 'these claims'}.`,
+    `The total short is ${money(total(claims.map(short)))}. ${patientNote(claims)}Please review the MAC price for each drug and adjust ${claims.length === 1 ? 'this claim' : 'these claims'}.`,
   );
   const below = belowAverage(claims, prices);
   if (below > 0 && prices) {
@@ -279,8 +286,9 @@ async function appealLetter({ plan, claims, pharmacy, day, prices, sample }: Pac
   }
   if (law?.window) letter.paragraph(`We file this appeal under ${law.citation}.${law.answer ? ` Please answer within ${periodText(law.answer)}.` : ''}`);
   letter.gap(0.4);
-  letter.table(claims);
-  letter.paragraph('Attached: the wholesaler invoice for each drug.');
+  letter.table(claims, law?.startsWith ? SIGN_OFF + CERTIFY : SIGN_OFF);
+  if (law?.startsWith) letter.paragraph(law.startsWith.certify);
+  letter.paragraph(`Attached: the wholesaler invoice for each drug${law?.startsWith ? ', and a completed appeal form for each claim' : ''}.`);
   letter.signOff(pharmacy);
   return letter.save(sample);
 }
@@ -298,10 +306,11 @@ const OPTUM_FIRST_ROW = 13;
 
 type SheetValue = string | number | Date | null;
 
-export function optumRows(claims: Claim[], pharmacy: Pharmacy): SheetValue[][] {
+export function optumRows(claims: Claim[], pharmacy: Pharmacy, sample: boolean): SheetValue[][] {
+  const note = [sample && 'SAMPLE, NOT FOR SENDING.', pharmacy.state === 'TN' && 'ADD WHOLESALER NAME (required in TN)'].filter(Boolean).join(' ');
   return claims.map((claim) => [
     claim.bin && claim.bin.padStart(6, '0'), claim.pcn, null, pharmacy.ncpdp, claim.rx.padStart(12, '0'), new Date(`${claim.filled}T00:00:00Z`),
-    claim.ndc, null, 'MAC Unit is below cost', pharmacy.state === 'TN' ? 'ADD WHOLESALER NAME (required in TN)' : null,
+    claim.ndc, null, 'MAC Unit is below cost', note || null,
     Math.round((claim.cost / claim.quantity) * 10000) / 10000, null, null, claim.paid, claim.drug, null, null, null,
   ]);
 }
@@ -322,7 +331,7 @@ async function optumSheet({ claims, pharmacy, sample }: Packet): Promise<Uint8Ar
     ...Array.from({ length: OPTUM_HEADER_ROW - 4 }, () => []),
     OPTUM_COLUMNS.map((name) => ({ ...text(name, true), wrap: true, backgroundColor: '#D7E4DD' })),
     ...Array.from({ length: OPTUM_FIRST_ROW - OPTUM_HEADER_ROW - 1 }, () => []),
-    ...optumRows(claims, pharmacy).map((row) => row.map((value, i) => cell(value, FORMATS[i]))),
+    ...optumRows(claims, pharmacy, sample).map((row) => row.map((value, i) => cell(value, FORMATS[i]))),
   ];
   const dollars = '$#,##0.00';
   const totals = [
@@ -363,12 +372,12 @@ export async function lateAnswerFile(packet: Packet, sent: Day, due: Day): Promi
   letter.line('Re: No answer to our appeal within the time the law allows', { size: 11, bold: true });
   letter.gap(0.6);
   letter.paragraph(
-    `On ${formatDay(sent, 'MMMM d, yyyy')} we sent you a price appeal on ${theClaims(claims)} below, with the required invoices. ` +
+    `On ${formatDay(sent, 'MMMM d, yyyy')} we sent you a price appeal on ${theClaims(claims)} below, with ${law.startsWith ? 'the completed appeal forms, our certification and ' : ''}the invoices. ` +
     `${law.name} gives you ${periodText(law.answer)} to answer. That time ended on ${formatDay(due, 'MMMM d, yyyy')}, and we have no final determination from you.`,
   );
   letter.paragraph(`Under ${law.lateAnswerWins.citation}, an appeal not answered in time is resolved in the pharmacy's favor. Please pay at least our actual cost and tell us how to reverse and rebill each claim.`);
   letter.table(claims);
-  letter.paragraph('Attached: our original appeal, the invoices, and proof of the date it was sent.');
+  letter.paragraph('Attached: our original appeal with everything sent in it, and proof of the date it was sent.');
   letter.signOff(pharmacy);
   return { bytes: await letter.save(sample), name: fileName(plan, 'late-answer', day, 'pdf'), type: PDF };
 }
@@ -376,7 +385,7 @@ export async function lateAnswerFile(packet: Packet, sent: Day, due: Day): Promi
 /** What each state asks for with a request to review a refusal. Tennessee's list is in its rule; the others keep to what any review needs. */
 export function reviewChecklist(state: string): string[] {
   return state === 'TN'
-    ? ['The state\'s own form', 'The plan\'s written refusal', 'The invoice for each drug', 'A list of any discounts or rebates on those purchases']
+    ? ['The state\'s own form', 'The plan\'s written refusal', 'The invoice for each drug', 'A list of any discounts or rebates on those purchases', 'A signed statement that everything you send is true']
     : ['The state\'s own complaint form', 'The plan\'s written refusal', 'The invoice for each drug'];
 }
 
@@ -390,7 +399,7 @@ export async function reviewFile(packet: Packet, answered: Day): Promise<Documen
   letter.gap();
   letter.line(`Re: Request to review price appeals refused by ${plan}`, { size: 11, bold: true });
   letter.gap(0.6);
-  letter.paragraph(`Grounds: ${plan} paid less than our actual cost on ${theClaims(claims)} below, and refused our appeal on ${formatDay(answered, 'MMMM d, yyyy')}.`);
+  letter.paragraph(`Grounds: ${plan} paid less than our actual cost on ${theClaims(claims)} below. Its answer to our appeal on ${formatDay(answered, 'MMMM d, yyyy')} did not bring the payment up to that cost.`);
   const below = belowAverage(claims, prices);
   letter.paragraph(
     `Basis: our invoices show what each drug cost us.${below > 0 && prices
