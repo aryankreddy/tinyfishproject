@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { formatDay } from '@/lib/dates';
-import type { Appeal, PBMName } from '@/types';
+import type { Appeal, AppealStatus, PBMName } from '@/types';
 
 
 type LoadState = 'loading' | 'loaded' | 'empty' | 'error';
@@ -100,8 +100,7 @@ export default function AppealsPage() {
     return acc;
   }, {});
 
-  const draftCount = appeals.filter(a => a.status === 'draft').length;
-  const submittedCount = appeals.filter(a => a.status === 'submitted').length;
+  const countOf = (status: AppealStatus) => appeals.filter(a => a.status === status).length;
 
   const PBM_OPTIONS: PBMName[] = ['OptumRx', 'Humana', 'Express Scripts', 'CVS Caremark', 'Prime Therapeutics'];
 
@@ -124,11 +123,19 @@ export default function AppealsPage() {
             </div>
             <div className="rounded-lg border border-amber-200 bg-amber-50 px-5 py-3 shadow-sm">
               <span className="text-sm text-amber-700">Draft: </span>
-              <span className="font-bold text-amber-700">{draftCount}</span>
+              <span className="font-bold text-amber-700">{countOf('draft')}</span>
             </div>
             <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-5 py-3 shadow-sm">
               <span className="text-sm text-emerald-700">Submitted: </span>
-              <span className="font-bold text-emerald-700">{submittedCount}</span>
+              <span className="font-bold text-emerald-700">{countOf('submitted')}</span>
+            </div>
+            <div className="rounded-lg border border-gray-200 bg-white px-5 py-3 shadow-sm">
+              <span className="text-sm text-gray-500">Approved: </span>
+              <span className="font-bold text-gray-900">{countOf('approved')}</span>
+            </div>
+            <div className="rounded-lg border border-gray-200 bg-white px-5 py-3 shadow-sm">
+              <span className="text-sm text-gray-500">Denied: </span>
+              <span className="font-bold text-gray-900">{countOf('denied')}</span>
             </div>
           </div>
         )}
@@ -215,8 +222,8 @@ export default function AppealsPage() {
               <thead>
                 <tr className="bg-gray-50/50">
                   <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Rx Number</th>
-                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Method</th>
-                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Target</th>
+                  <th className="hidden px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase sm:table-cell">Method</th>
+                  <th className="hidden px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase sm:table-cell">Target</th>
                   <th className="px-4 py-2 text-center text-xs font-medium text-gray-500 uppercase">Status</th>
                   <th className="px-4 py-2 text-center text-xs font-medium text-gray-500 uppercase">Action</th>
                 </tr>
@@ -225,8 +232,8 @@ export default function AppealsPage() {
                 {pbmAppeals.map(appeal => (
                   <tr key={appeal.id}>
                     <td className="px-4 py-2.5 text-gray-600 font-mono text-xs">{appeal.claim_id.split('-')[1]}</td>
-                    <td className="px-4 py-2.5 text-gray-600 capitalize">{appeal.submission_method}</td>
-                    <td className="px-4 py-2.5 text-gray-600 text-xs">{appeal.submission_channel_details}</td>
+                    <td className="hidden px-4 py-2.5 text-gray-600 capitalize sm:table-cell">{appeal.submission_method}</td>
+                    <td className="hidden px-4 py-2.5 text-xs text-gray-600 sm:table-cell">{appeal.submission_channel_details}</td>
                     <td className="px-4 py-2.5 text-center">
                       <StatusBadge status={appeal.status} />
                     </td>
@@ -257,8 +264,8 @@ export default function AppealsPage() {
 
       {/* Submit Confirmation Modal */}
       {submitModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="mx-4 w-full max-w-md rounded-lg border border-gray-200 bg-white shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-lg border border-gray-200 bg-white shadow-xl">
             <div className="border-b border-gray-100 px-6 py-4">
               <h3 className="text-lg font-semibold text-gray-900">Mark as sent</h3>
             </div>

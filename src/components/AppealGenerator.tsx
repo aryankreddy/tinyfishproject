@@ -120,8 +120,8 @@ export default function AppealGenerator({ claims, selectedIds, onClose, onComple
   const totalLoss = groups.reduce((sum, g) => sum + g.totalLoss, 0);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-      <div className="mx-4 flex max-h-[90vh] w-full max-w-2xl flex-col rounded-lg border border-gray-200 bg-white shadow-xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-lg border border-gray-200 bg-white shadow-xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-gray-100 px-6 py-4">
           <div>
@@ -138,14 +138,14 @@ export default function AppealGenerator({ claims, selectedIds, onClose, onComple
         </div>
 
         {/* PBM Groups Table */}
-        <div className="overflow-auto px-6 py-4">
-          <table className="w-full min-w-[520px] text-sm">
+        <div className="overflow-auto px-4 py-4 sm:px-6">
+          <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-gray-100">
                 <th className="pb-2 text-left text-xs font-medium text-gray-500 uppercase">PBM</th>
-                <th className="pb-2 text-left text-xs font-medium text-gray-500 uppercase">Method</th>
-                <th className="pb-2 text-left text-xs font-medium text-gray-500 uppercase">Target</th>
-                <th className="pb-2 text-right text-xs font-medium text-gray-500 uppercase">Claims</th>
+                <th className="hidden pb-2 text-left text-xs font-medium text-gray-500 uppercase sm:table-cell">Method</th>
+                <th className="hidden pb-2 text-left text-xs font-medium text-gray-500 uppercase sm:table-cell">Target</th>
+                <th className="px-2 pb-2 text-right text-xs font-medium text-gray-500 uppercase">Claims</th>
                 <th className="pb-2 text-right text-xs font-medium text-gray-500 uppercase">Amount</th>
                 <th className="pb-2 text-center text-xs font-medium text-gray-500 uppercase">Status</th>
               </tr>
@@ -157,12 +157,15 @@ export default function AppealGenerator({ claims, selectedIds, onClose, onComple
 
                 return (
                   <tr key={group.pbmName}>
-                    <td className="py-3 font-medium text-gray-900">{group.pbmName}</td>
-                    <td className="py-3 text-gray-600 capitalize">{rule.submission_method}</td>
-                    <td className="py-3 text-gray-600 text-xs break-all max-w-[160px]">{rule.submission_target}</td>
-                    <td className="py-3 text-right text-gray-900">{group.claims.length}</td>
+                    <td className="py-3 font-medium text-gray-900">
+                      {group.pbmName}
+                      <span className="block break-all text-xs font-normal text-gray-500 sm:hidden">{rule.submission_target}</span>
+                    </td>
+                    <td className="hidden py-3 text-gray-600 capitalize sm:table-cell">{rule.submission_method}</td>
+                    <td className="hidden max-w-[160px] py-3 text-xs break-all text-gray-600 sm:table-cell">{rule.submission_target}</td>
+                    <td className="px-2 py-3 text-right text-gray-900">{group.claims.length}</td>
                     <td className="py-3 text-right font-medium text-red-600">{formatCurrency(group.totalLoss)}</td>
-                    <td className="py-3 text-center">
+                    <td className="py-3 pl-2 text-center">
                       {!status && <span className="text-gray-400 text-xs">Ready</span>}
                       {status?.state === 'generating' && (
                         <div className="inline-flex items-center gap-1.5">

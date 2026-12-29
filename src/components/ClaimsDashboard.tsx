@@ -13,6 +13,7 @@ import type { Claim, PBMName, ClaimStatus } from '@/types';
 interface ClaimsDashboardProps {
   claims: Claim[];
   asOf: string;
+  onChange: () => void;
 }
 
 type SortField = 'drug_name' | 'pbm_name' | 'fill_date' | 'mac_reimbursement' | 'acquisition_cost' | 'underwater_amount' | 'appeal_deadline' | 'status';
@@ -49,7 +50,7 @@ function deadlineSortKey(claim: Claim): string {
   return `${claim.appeal_eligible ? 0 : 1}${claim.appeal_deadline ?? '9999'}`;
 }
 
-export default function ClaimsDashboard({ claims, asOf }: ClaimsDashboardProps) {
+export default function ClaimsDashboard({ claims, asOf, onChange }: ClaimsDashboardProps) {
   const router = useRouter();
   const [sortField, setSortField] = useState<SortField>('appeal_deadline');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
@@ -458,7 +459,11 @@ export default function ClaimsDashboard({ claims, asOf }: ClaimsDashboardProps) 
         <AppealGenerator
           claims={claims}
           selectedIds={selectedIds}
-          onClose={() => setShowAppealGenerator(false)}
+          onClose={() => {
+            setShowAppealGenerator(false);
+            setSelectedIds(new Set());
+            onChange(); // files may have been written, which changes claim statuses
+          }}
           onComplete={() => {
             setShowAppealGenerator(false);
             setSelectedIds(new Set());

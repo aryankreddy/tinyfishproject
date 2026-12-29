@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import ClaimsDashboard from '@/components/ClaimsDashboard';
 import type { ApiResponse, Claim, DataContext } from '@/types';
@@ -12,33 +12,34 @@ export default function DashboardPage() {
   const [asOf, setAsOf] = useState('');
   const [loadState, setLoadState] = useState<LoadState>('loading');
 
-  useEffect(() => {
-    async function fetchClaims() {
-      try {
-        const [res, contextRes] = await Promise.all([fetch('/api/claims'), fetch('/api/context')]);
-        const json = await res.json() as ApiResponse<Claim[]>;
-        const context = await contextRes.json() as ApiResponse<DataContext>;
+  const loadClaims = useCallback(async () => {
+    try {
+      const [res, contextRes] = await Promise.all([fetch('/api/claims'), fetch('/api/context')]);
+      const json = await res.json() as ApiResponse<Claim[]>;
+      const context = await contextRes.json() as ApiResponse<DataContext>;
 
-        if (!res.ok || json.error || !context.data) {
-          setLoadState('error');
-          return;
-        }
-
-        if (!json.data || json.data.length === 0) {
-          setLoadState('empty');
-          return;
-        }
-
-        setClaims(json.data);
-        setAsOf(context.data.as_of);
-        setLoadState('loaded');
-      } catch {
+      if (!res.ok || json.error || !context.data) {
         setLoadState('error');
+        return;
       }
-    }
 
-    fetchClaims();
+      if (!json.data || json.data.length === 0) {
+        setLoadState('empty');
+        return;
+      }
+
+      setClaims(json.data);
+      setAsOf(context.data.as_of);
+      setLoadState('loaded');
+    } catch {
+      setLoadState('error');
+    }
   }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- state is set after the fetch returns
+    void loadClaims();
+  }, [loadClaims]);
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -75,13 +76,13 @@ export default function DashboardPage() {
             <svg className="mx-auto mb-4 h-12 w-12 text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m6.75 12H9.75m0 0l2.25 2.25M9.75 15l2.25-2.25M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
-            <p className="text-sm text-gray-500 mb-4">No claims loaded yet. Launch the demo or upload a CSV to get started.</p>
+            <p className="text-sm text-gray-500 mb-4">No claims loaded yet. Load the sample data or upload a CSV.</p>
             <div className="flex items-center justify-center gap-3">
               <Link
                 href="/demo"
                 className="inline-flex items-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-blue-700 transition-colors"
               >
-                Launch Demo
+                Load Sample Data
               </Link>
               <Link
                 href="/upload"
@@ -93,7 +94,7 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {loadState === 'loaded' && <ClaimsDashboard claims={claims} asOf={asOf} />}
+        {loadState === 'loaded' && <ClaimsDashboard claims={claims} asOf={asOf} onChange={loadClaims} />}
       </main>
     </div>
   );
