@@ -4,7 +4,7 @@
 
 import Papa from 'papaparse';
 import { isValid, parse } from 'date-fns';
-import type { Claim, Day, Plan } from '@/lib/types';
+import type { Appeal, Claim, Day, Plan } from '@/lib/types';
 import { toDay } from '@/lib/dates';
 import { count, round } from '@/lib/money';
 
@@ -141,50 +141,37 @@ export interface Skipped {
   reason: string;
 }
 
-/** A row that takes back a claim which is not in the same file. It may be one that was added before. */
+/** A row that takes a claim back. `amount` is what the plan had paid, or 0 when the row does not say. */
 export interface Cancel {
-  key: string;
-  paid: number;
+  id: string;
+  amount: number;
   line: number;
+  /** True when the claim it takes back was in the same file. */
+  settled: boolean;
 }
 
 export interface ImportResult {
   claims: Claim[];
   skipped: Skipped[];
   cancels: Cancel[];
-  /** Claims that were in this file and cancelled in it. */
-  removed: string[];
 }
 
-/** Which claim a cancelling row takes back. Several can share a key after a resubmission, so the same amount wins. */
-function findCancelled(ids: string[], { key, paid }: Cancel, exactOnly = false): string | undefined {
-  const exact = `${key}/${Math.abs(paid).toFixed(2)}`;
-  return ids.includes(exact) ? exact : exactOnly ? undefined : ids.find((id) => id.startsWith(`${key}/`));
+const planPart = (claim: Claim) => round(claim.paid - (claim.patient ?? 0));
+
+/** A cancelling row and its claim show the same amount, with or without the patient's share. */
+function takesBack(cancel: Pick<Cancel, 'amount'>, claim: Claim): boolean {
+  return cancel.amount === planPart(claim) || cancel.amount === claim.paid;
 }
 
-/** `planChoices` holds what the user picked for a plan name; null means skip its rows. */
+/**
+ * One prescription filled on one day is one claim, whatever it was paid. It can be billed, cancelled
+ * and billed again, so all of its rows are read together and only what still stands is kept.
+ * `planChoices` holds what the user picked for a plan name; null means skip its rows.
+ */
 export function readClaims(table: Table, columns: Columns, planChoices: Record<string, Plan | null> = {}, today: Day | null = null): ImportResult {
-  const claims = new Map<string, Claim>();
-  const lines = new Map<string, number>();
-  const waiting: Cancel[] = [];
   const skipped: Skipped[] = [];
-  const removed = new Set<string>();
-  const byKey = new Map<string, Set<string>>();
-  const days = table.rows.map(({ cells }) => (columns.filled === undefined ? null : readDay(cells[columns.filled] ?? ''))).filter((day) => day !== null);
-  const newestFirst = days.length > 0 && days[0]! > days.at(-1)!;
-
-  function cancel(row: Cancel, exactOnly: boolean): boolean {
-    const { line } = row;
-    const sameKey = [...(byKey.get(row.key) ?? [])].filter((id) => claims.has(id));
-    const id = findCancelled(newestFirst ? sameKey.reverse() : sameKey, row, exactOnly);
-    if (!id) return false;
-    const original = lines.get(id)!;
-    claims.delete(id);
-    lines.delete(id);
-    removed.add(id);
-    skipped.push({ line: original, reason: `Cancelled by line ${line}` }, { line, reason: `Cancels line ${original}` });
-    return true;
-  }
+  const billed = new Map<string, { claim: Claim; line: number }[]>();
+  const taken: Omit<Cancel, 'settled'>[] = [];
 
   for (const { line, cells } of table.rows) {
     const cell = (field: Field) => (columns[field] === undefined ? '' : (cells[columns[field]] ?? ''));
@@ -200,7 +187,7 @@ export function readClaims(table: Table, columns: Columns, planChoices: Record<s
     const ndc = readNdc(cell('ndc'));
     const quantity = readNumber(cell('quantity'));
     const planPaid = readNumber(cell('paid'));
-    const patient = readNumber(cell('patient')) ?? 0;
+    const patient = cell('patient') ? readNumber(cell('patient')) : 0;
     const cost = readNumber(cell('cost'));
 
     if (!cell('rx')) { skip('No prescription number'); continue; }
@@ -209,35 +196,56 @@ export function readClaims(table: Table, columns: Columns, planChoices: Record<s
     if (!filled) { skip(cell('filled') ? `"${cell('filled')}" is not a date` : 'No fill date'); continue; }
     if (!ndc) { skip(cell('ndc') ? `"${cell('ndc')}" is not a full drug code` : 'No drug code'); continue; }
     if (planPaid === null) { skip(cell('paid') ? `"${cell('paid')}" is not an amount paid` : 'No amount paid'); continue; }
-
+    if (patient === null) { skip(`"${cell('patient')}" is not an amount the patient paid`); continue; }
     if (today && filled > today) { skip('Filled after today'); continue; }
-    if (cell('patient') && readNumber(cell('patient')) === null) { skip(`"${cell('patient')}" is not an amount the patient paid`); continue; }
 
+    const id = `${cell('rx')}/${filled}/${ndc}`;
     const paid = round(planPaid + patient);
-    const key = `${cell('rx')}/${filled}/${ndc}`;
-    // A negative row takes back an earlier claim: the claim was cancelled, so there is nothing to appeal
     if (paid < 0 || (quantity !== null && quantity < 0)) {
-      const row = { key, paid, line };
-      if (!cancel(row, true)) waiting.push(row); // its claim may come later: some exports list the newest row first
+      taken.push({ id, amount: Math.abs(round(planPaid)), line });
       continue;
     }
     if (!quantity) { skip(cell('quantity') ? `"${cell('quantity')}" is not a quantity` : 'No quantity'); continue; }
     if (cost === null || cost <= 0) { skip(cell('cost') ? `"${cell('cost')}" is not a cost` : 'No cost, so a loss cannot be worked out'); continue; }
 
-    const id = `${key}/${paid.toFixed(2)}`;
-    const earlier = lines.get(id);
-    if (earlier !== undefined) { skip(`Same claim as line ${earlier}`); continue; }
-    lines.set(id, line);
-    byKey.set(key, (byKey.get(key) ?? new Set()).add(id));
-    claims.set(id, {
+    const claim: Claim = {
       id, rx: cell('rx'), ndc, drug: cell('drug') || ndc, quantity, filled, plan,
-      bin: cell('bin'), pcn: cell('pcn'), paid, cost: round(cost),
-      ...(patient > 0 && { patient: round(patient) }),
-    });
+      bin: cell('bin'), pcn: cell('pcn'), paid, cost: round(cost), ...(patient > 0 && { patient: round(patient) }),
+    };
+    billed.set(id, [...(billed.get(id) ?? []), { claim, line }]);
   }
 
-  const cancels = waiting.filter((row) => !cancel(row, false));
-  return { claims: [...claims.values()], skipped: skipped.sort((a, b) => a.line - b.line), cancels, removed: [...removed].filter((id) => !claims.has(id)) };
+  const newestFirst = isNewestFirst(table, columns);
+  const cancels = taken.map((row): Cancel => {
+    const rows = billed.get(row.id) ?? [];
+    // With no amount to go by, it takes back the claim billed just before it
+    const before = rows.filter(({ line }) => (newestFirst ? line > row.line : line < row.line));
+    const match = row.amount > 0 ? rows.find(({ claim }) => takesBack(row, claim)) : newestFirst ? before[0] : before.at(-1);
+    if (!match) return { ...row, settled: false };
+    billed.set(row.id, rows.filter((other) => other !== match));
+    skipped.push({ line: match.line, reason: `Cancelled by line ${row.line}` }, { line: row.line, reason: `Cancels line ${match.line}` });
+    return { ...row, amount: planPart(match.claim), settled: true };
+  });
+
+  const claims: Claim[] = [];
+  for (const rows of billed.values()) {
+    const latest = newestFirst ? rows[0] : rows.at(-1);
+    if (!latest) continue;
+    if (rows.some(({ claim }) => claim.plan !== latest.claim.plan)) {
+      for (const { line } of rows) skipped.push({ line, reason: 'Billed to two plans, so the loss cannot be worked out' });
+      continue;
+    }
+    claims.push(latest.claim);
+    for (const { claim, line } of rows) {
+      if (line !== latest.line) skipped.push({ line, reason: claim.paid === latest.claim.paid ? `Same claim as line ${latest.line}` : `Replaced by line ${latest.line}` });
+    }
+  }
+  return { claims, skipped: skipped.sort((a, b) => a.line - b.line), cancels };
+}
+
+function isNewestFirst({ rows }: Table, columns: Columns): boolean {
+  const days = rows.map(({ cells }) => (columns.filled === undefined ? null : readDay(cells[columns.filled] ?? ''))).filter((day) => day !== null);
+  return days.length > 0 && days[0]! > days.at(-1)!;
 }
 
 export interface Merged {
@@ -246,30 +254,52 @@ export interface Merged {
   changed: number;
   same: number;
   cancelled: number;
+  /** Claims the file would change or cancel, left alone because their appeal was already sent. */
+  locked: number;
   /** Cancelling rows that match nothing, here or in the file. */
   unmatched: number[];
 }
 
-/** Adds a file to the claims already saved: cancelled claims come out, and a corrected one replaces the old. */
-export function mergeClaims(saved: Claim[], { claims, cancels, removed }: ImportResult): Merged {
-  const kept = new Map(saved.map((claim) => [claim.id, claim]));
+/**
+ * Adds a file to the claims already saved. Cancelled claims come out and a new version of a claim
+ * replaces the old one, except in `sent`: those stay as they were when the plan was asked to pay them.
+ */
+export function mergeClaims(saved: Claim[], { claims, cancels }: ImportResult, sent: ReadonlySet<string> = new Set()): Merged {
+  const before = new Map(saved.map((claim) => [claim.id, claim]));
+  const merged = new Map(before);
+  const locked = new Set<string>();
   const unmatched: number[] = [];
-  for (const id of removed) kept.delete(id);
-  for (const row of cancels) {
-    const id = findCancelled([...kept.keys()], row);
-    if (id) kept.delete(id);
-    else unmatched.push(row.line);
+
+  for (const cancel of cancels) {
+    const claim = before.get(cancel.id);
+    if (!claim || !(cancel.amount === 0 || takesBack(cancel, claim))) {
+      if (!cancel.settled) unmatched.push(cancel.line);
+    } else if (sent.has(claim.id)) locked.add(claim.id);
+    else merged.delete(claim.id);
   }
-  const cancelled = saved.length - kept.size;
   let [added, changed, same] = [0, 0, 0];
   for (const claim of claims) {
-    const before = kept.get(claim.id);
-    if (!before) added++;
-    else if (before.cost !== claim.cost || before.quantity !== claim.quantity || before.plan !== claim.plan) changed++;
-    else same++;
-    kept.set(claim.id, claim);
+    const old = before.get(claim.id);
+    const isSame = old && old.paid === claim.paid && old.cost === claim.cost && old.quantity === claim.quantity && old.plan === claim.plan;
+    if (old && !isSame && sent.has(claim.id)) { locked.add(claim.id); continue; }
+    if (!old) added++;
+    else if (isSame) same++;
+    else changed++;
+    merged.set(claim.id, claim);
   }
-  return { claims: [...kept.values()], added, changed, same, cancelled, unmatched };
+  return { claims: [...merged.values()], added, changed, same, locked: locked.size, unmatched, cancelled: saved.filter((claim) => !merged.has(claim.id)).length };
+}
+
+/** Drops from unsent drafts what a file changed: cancelled claims, ones now paid in full, and ones that belong to another plan. */
+export function tidyDrafts(appeals: Appeal[], claims: Claim[]): Appeal[] {
+  const byId = new Map(claims.map((claim) => [claim.id, claim]));
+  const fits = (appeal: Appeal, id: string) => {
+    const claim = byId.get(id);
+    return claim !== undefined && claim.plan === appeal.plan && claim.cost > claim.paid;
+  };
+  return appeals
+    .map((appeal) => (appeal.sent ? appeal : { ...appeal, claimIds: appeal.claimIds.filter((id) => fits(appeal, id)) }))
+    .filter((appeal) => appeal.claimIds.length > 0);
 }
 
 /** Skipped rows grouped by reason, most common first. */

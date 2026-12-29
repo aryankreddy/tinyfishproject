@@ -161,7 +161,7 @@ export function draftAppeals(claims: DeskClaim[], day: Day, newId: () => string)
 /** The claims of an appeal that could be sent on a day: filled by then, and not past their last day. */
 export function sendable(appeal: Appeal, desk: DeskClaim[], on: Day): string[] {
   const ids = new Set(appeal.claimIds);
-  return desk.filter((claim) => ids.has(claim.id) && claim.filled <= on && (claim.lastDay === null || claim.lastDay >= on)).map((claim) => claim.id);
+  return desk.filter((claim) => ids.has(claim.id) && claim.short > 0 && claim.filled <= on && (claim.lastDay === null || claim.lastDay >= on)).map((claim) => claim.id);
 }
 
 /** Records the plan's answers. Claims it has not answered yet become an appeal of their own, so each one keeps its own dates. */

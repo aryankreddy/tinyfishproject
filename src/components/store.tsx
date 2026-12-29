@@ -10,10 +10,10 @@ import type { Answer, Appeal, Day, Pharmacy, Workspace } from '@/lib/types';
 import { toDay } from '@/lib/dates';
 import { decideReview, draftAppeals, readAppeal, readDesk, recordAnswers, sendable, undoReview, type AppealView, type DeskClaim } from '@/lib/desk';
 import { readPrices, type PriceFile, type Prices } from '@/lib/prices';
-import type { Merged } from '@/lib/import';
+import { tidyDrafts, type Merged } from '@/lib/import';
 import { SAMPLE_DAY, sampleClaims, sampleWorkspace } from '@/lib/sample';
 
-const SAVED_AS = 'rxrecoup-3';
+const SAVED_AS = 'rxrecoup-4';
 
 type Mode = 'sample' | 'own';
 
@@ -137,9 +137,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       undo: (id, step) => changeAppeal(id, (appeal) => (step === 'reviewAnswered' ? undoReview(appeal) : { ...appeal, [step]: null })),
       importOwn: (ownPharmacy, { claims }, madeUp) => {
         const kept = saved.own?.madeUp === madeUp ? saved.own.appeals : []; // practice claims are never mixed with real ones
-        const known = new Set(claims.map((claim) => claim.id));
-        const left = kept.map((appeal) => ({ ...appeal, claimIds: appeal.claimIds.filter((id) => known.has(id)) })).filter((appeal) => appeal.claimIds.length > 0);
-        save({ ...saved, mode: 'own', own: { madeUp, pharmacy: ownPharmacy, claims, appeals: left, day: toDay(new Date()) } });
+        save({ ...saved, mode: 'own', own: { madeUp, pharmacy: ownPharmacy, claims, appeals: tidyDrafts(kept, claims), day: toDay(new Date()) } });
       },
       switchTo: (next) => save({ ...saved, mode: next === 'own' && !saved.own ? 'sample' : next }),
       resetSample: () => { freshSample().then((sample) => save({ ...saved, sample }), () => setFailed(true)); },

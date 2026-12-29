@@ -38,14 +38,23 @@ export default function ImportPage() {
   const [file, setFile] = useState<{ name: string; table: Table; madeUp: boolean } | null>(null);
   const [columns, setColumns] = useState<Columns>({});
   const [planChoices, setPlanChoices] = useState<Record<string, Plan | null>>({});
+  const [copayAnswer, setCopayAnswer] = useState<boolean | null>(null);
   const [pharmacy, setPharmacy] = useState<Pharmacy>(EMPTY);
   const [error, setError] = useState('');
   const [over, setOver] = useState(false);
 
   const missing = missingColumns(columns);
-  const result = useMemo(() => (file && missingColumns(columns).length === 0 ? readClaims(file.table, columns, planChoices, toDay(new Date())) : null), [file, columns, planChoices]);
-  const earlier = file && own?.madeUp === file.madeUp ? own.claims : null;
-  const merged = useMemo(() => result && mergeClaims(earlier ?? [], result), [result, earlier]);
+  // A column called "Total paid" usually has the copay in it already, and adding it twice would hide a loss
+  const includesCopay = copayAnswer ?? /total/i.test(file?.table.headers[columns.paid ?? -1] ?? '');
+  const result = useMemo(
+    () => (file && missingColumns(columns).length === 0 ? readClaims(file.table, includesCopay ? { ...columns, patient: undefined } : columns, planChoices, toDay(new Date())) : null),
+    [file, columns, includesCopay, planChoices],
+  );
+  const earlier = file && own?.madeUp === file.madeUp ? own : null;
+  const merged = useMemo(() => {
+    const sent = new Set(earlier?.appeals.flatMap((appeal) => (appeal.sent ? appeal.claimIds : [])));
+    return result && mergeClaims(earlier?.claims ?? [], result, sent);
+  }, [result, earlier]);
   const skipped = [...(result?.skipped ?? []), ...(merged?.unmatched ?? []).map((line) => ({ line, reason: 'Cancels a claim that is not here' }))];
   const names = file ? planNames(file.table, columns) : [];
   const unknown = names.filter(({ guess }) => !guess);
@@ -61,6 +70,7 @@ export default function ImportPage() {
     setFile({ name, table, madeUp });
     setColumns(guessColumns(table.headers));
     setPlanChoices({});
+    setCopayAnswer(null);
     setPharmacy(own && own.madeUp === madeUp ? own.pharmacy : madeUp ? SAMPLE_PHARMACY : EMPTY);
   }
 
@@ -144,6 +154,15 @@ export default function ImportPage() {
                   );
                 })}
               </ul>
+              {columns.patient !== undefined && columns.paid !== undefined && (
+                <div className="mt-5">
+                  <label htmlFor="copay-included" className="font-semibold">Does &quot;{file.table.headers[columns.paid]}&quot; already include what the patient paid?</label>
+                  <select id="copay-included" value={includesCopay ? 'yes' : 'no'} onChange={(event) => setCopayAnswer(event.target.value === 'yes')} className={INPUT}>
+                    <option value="no">No, add the two together</option>
+                    <option value="yes">Yes, it is the full amount</option>
+                  </select>
+                </div>
+              )}
             </Section>
 
             {unknown.length > 0 && (
@@ -170,7 +189,8 @@ export default function ImportPage() {
                 )}
                 {earlier && (
                   <p className="mt-2">
-                    With the {count(earlier.length, 'claim')} added before: {merged.added} new, {merged.changed} corrected, {merged.same} already there{merged.cancelled > 0 && <strong>, {merged.cancelled} cancelled and taken out</strong>}.
+                    With the {count(earlier.claims.length, 'claim')} added before: {merged.added} new, {merged.changed} corrected, {merged.same} already there{merged.cancelled > 0 && <strong>, {merged.cancelled} cancelled and taken out</strong>}.
+                    {merged.locked > 0 && ` ${count(merged.locked, 'claim')} in an appeal you already sent will stay as ${merged.locked === 1 ? 'it was' : 'they were'}. If the plan paid more, record that as its answer.`}
                   </p>
                 )}
                 {skipped.length > 0 && (

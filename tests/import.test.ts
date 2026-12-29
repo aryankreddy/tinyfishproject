@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { guessColumns, missingColumns, readClaims, readTable, tableFrom, bestTable, mergeClaims, planNames } from '@/lib/import';
+import { bestTable, guessColumns, mergeClaims, missingColumns, planNames, readClaims, readTable, tableFrom, tidyDrafts } from '@/lib/import';
 import { practiceFile } from '@/lib/practice';
 import { sampleClaims } from '@/lib/sample';
 import { CSV } from './helpers';
@@ -36,8 +36,8 @@ test('says which line was skipped and why', () => {
     ',,TOTAL,,,,20,40',
   );
   assert.equal(claims.length, 1);
-  assert.deepEqual(skipped.map((s) => s.line), [3, 4, 5, 6, 7, 8]);
-  assert.match(skipped[0]!.reason, /line 2/);
+  assert.deepEqual(skipped.map((s) => s.line), [2, 4, 5, 6, 7, 8]); // the latest copy of a repeated row is the one kept
+  assert.match(skipped[0]!.reason, /line 3/);
   assert.match(skipped[1]!.reason, /"soon" is not a date/);
 });
 
@@ -131,4 +131,53 @@ test('a claim filled after today is named, not hidden', () => {
 test('a workbook with a cover page still finds the claims', () => {
   const table = bestTable([[['Main Street', 'Report'], ['Printed', 'today']], [HEAD.split(','), ['1', '00093720198', 'A', '30', '2026-02-03', 'Humana', '1', '5']]]);
   assert.equal(table!.headers[0], 'Rx Number');
+});
+
+const row = (rx: string, paid: string, change: { quantity?: number; cost?: string; plan?: string } = {}) =>
+  `${rx},00093720198,A,${change.quantity ?? 30},02/03/2026,${change.plan ?? 'Humana'},${paid},${change.cost ?? '20'}`;
+const back = (rx: string, paid: string) => row(rx, paid, { quantity: -30 });
+
+test('a rebill in a later file replaces the claim it cancelled', () => {
+  const later = read(back('1', '-10'), row('1', '15'));
+  const merged = mergeClaims(read(row('1', '10')).claims, later);
+  assert.deepEqual(merged.claims.map((c) => c.paid), [15]);
+  assert.deepEqual([merged.changed, merged.cancelled, merged.unmatched], [1, 0, []]);
+});
+
+test('overlapping files never take out the claim that still stands', () => {
+  const first = read(row('1', '10'), back('1', '-10'), row('1', '12')).claims;
+  assert.deepEqual(first.map((c) => c.paid), [12]);
+  assert.deepEqual(mergeClaims(first, read(back('1', '-10'), row('1', '12'))).claims.map((c) => c.paid), [12]);
+  assert.deepEqual(mergeClaims(first, read(row('1', '10'), back('1', '-10'))).claims.map((c) => c.paid), [12]); // an older file, imported late
+});
+
+test('reading the same file again with the copay column corrects the claims and does not double them', () => {
+  const table = readTable(`${HEAD},Copay\n${row('1', '10')},5\n${row('2', '10')},10`)!;
+  const columns = guessColumns(table.headers);
+  const without = readClaims(table, { ...columns, patient: undefined }).claims;
+  const merged = mergeClaims(without, readClaims(table, columns));
+  assert.deepEqual(merged.claims.map((c) => c.paid), [15, 20]);
+  assert.deepEqual([merged.added, merged.changed], [0, 2]);
+});
+
+test('claims in a sent appeal stay as they were sent, and drafts drop what no longer fits', () => {
+  const saved = read(row('1', '10'), row('2', '10'), row('3', '10'), row('4', '10'), row('5', '10')).claims;
+  const id = (n: number) => saved[n - 1]!.id;
+  const appeal = (name: string, claimIds: string[], sent: string | null) => ({ id: name, plan: 'Humana' as const, claimIds, created: '2026-02-04', sent, answered: null, answers: {}, reviewAsked: null, reviewAnswered: null });
+  const appeals = [appeal('sent', [id(1), id(2)], '2026-02-05'), appeal('draft', [id(3), id(4), id(5)], null)];
+  const next = read(back('1', '-10'), row('1', '20'), back('2', '-10'), row('3', '10', { cost: '8' }), row('4', '10', { plan: 'Caremark' }), row('5', '10', { cost: '25' }));
+  const merged = mergeClaims(saved, next, new Set(appeals[0]!.claimIds));
+  assert.equal(merged.locked, 2);
+  assert.deepEqual(merged.claims.slice(0, 2), saved.slice(0, 2));
+  const after = tidyDrafts(appeals, merged.claims);
+  assert.deepEqual(after.map((a) => a.claimIds), [[id(1), id(2)], [id(5)]]);
+});
+
+test('a reversal is matched with or without the copay, and one fill billed to two plans is left out', () => {
+  const table = (...rows: string[]) => { const t = readTable([`${HEAD},Copay`, ...rows].join('\n'))!; return readClaims(t, guessColumns(t.headers)); };
+  assert.equal(table(`${row('1', '10')},5`, `${back('1', '-10')},`).claims.length, 0);
+  assert.equal(table(`${row('1', '10')},5`, `${back('1', '-15')},`).claims.length, 0);
+  const two = read(row('1', '10'), row('1', '3', { plan: 'Caremark' }));
+  assert.equal(two.claims.length, 0);
+  assert.match(two.skipped[0]!.reason, /two plans/);
 });

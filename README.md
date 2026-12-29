@@ -10,7 +10,7 @@ It is a portfolio project. No pharmacy has used it, and it does not send anythin
 
 ## Run it
 
-You need Node 20.9 or newer.
+You need Node 22.13 or newer.
 
 ```bash
 npm ci && npm run dev
@@ -33,7 +33,7 @@ npm run build
 - **Appeals.** Shows the real letter or spreadsheet before you download it, where to send it, and what to attach. It then tracks the day an answer is due and what was paid, refused or paid only in part. Where a state reviews refusals, it writes the summary for the state. In Tennessee, where a late answer counts as a win for the pharmacy, it writes that letter too.
 - **Patterns.** Shows drugs that one plan keeps underpaying, and drugs that were underpaid again after a won appeal.
 - **Rules.** Lists every deadline with a link to its source, and says what could not be confirmed.
-- **Add claims.** Reads a CSV or Excel export. It guesses the columns, asks about what it cannot place, and gives a reason for every row it skips. A later file adds to the first one, corrects changed costs, and takes out cancelled claims. There is a messy practice file to try.
+- **Add claims.** Reads a CSV or Excel export. It guesses the columns, asks about what it cannot place, and gives a reason for every row it skips. A later file adds to the first one, updates claims that changed, and takes out cancelled ones. Claims in an appeal that was already sent stay as they were. There is a messy practice file to try.
 
 ![An appeal, with the letter the plan would get](docs/screenshots/appeal-laptop.jpg)
 
@@ -63,6 +63,7 @@ State law sets the deadline. If it has none, or the state was not checked, the p
 
 - 18 states were checked. California and Georgia were read on unofficial copies. This is not legal advice.
 - State law may not apply to federal or self-funded plans, and the app cannot tell which claims those are.
+- A prescription billed to two plans is left out, because the app cannot work out the loss.
 - The amount paid has to include the patient's copay, or have it in a column of its own. Otherwise a claim can look underpaid when it was not.
 - Tennessee also wants an appeal form for each claim. The app links to the form but does not fill it in, because the form asks for patient details that the app does not collect.
 - Deadlines are counted from the fill date and do not skip holidays, so they can show a little early. A contract may give longer.

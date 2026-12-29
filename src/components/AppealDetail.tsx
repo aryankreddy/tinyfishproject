@@ -79,13 +79,14 @@ export default function AppealDetail({ view }: { view: AppealView }) {
         ) : stage === 'answered' ? (
           <Step title={view.won > 0 ? `Won ${money(view.won)}` : 'Refused'}>
             <p>Answered {formatDay(appeal.answered!)}, {owed.length === 0 ? 'every claim paid in full' : `${owed.length} of ${count(claims.length, 'claim')} refused or still paid below cost`}.</p>
-            {owed.length > 0 && (
-              appeal.reviewAnswered ? (
-                <p className="mt-3">
-                  The state let the plan&apos;s answer stand on {formatDay(appeal.reviewAnswered)}.{' '}
-                  <Undo onPress={() => undo(appeal.id, 'reviewAnswered')}>Change the decision</Undo>
-                </p>
-              ) : appeal.reviewAsked ? (
+            {appeal.reviewAnswered && (
+              <div className="mt-3">
+                <p>{owed.length > 0 ? 'The state let the plan\'s answer stand' : 'The state made the plan pay'} on {formatDay(appeal.reviewAnswered)}.</p>
+                <Undo onPress={() => undo(appeal.id, 'reviewAnswered')}>Change the decision</Undo>
+              </div>
+            )}
+            {owed.length > 0 && !appeal.reviewAnswered && (
+              appeal.reviewAsked ? (
                 <div className="mt-3">
                   <p>You asked {law?.review?.who ?? 'the state'} to review {count(owed.length, 'claim')} on {formatDay(appeal.reviewAsked)}. What did it decide?</p>
                   <div className="mt-3 flex flex-wrap gap-3">
@@ -119,7 +120,7 @@ export default function AppealDetail({ view }: { view: AppealView }) {
                 <p className="mt-3 text-soft">Whether {stateName(pharmacy.state)} reviews refusals has not been checked.</p>
               )
             )}
-            {!withState && <AnswerForm key={JSON.stringify(appeal.answers)} title="Change the answer" claims={claims} saved={appeal.answers} min={appeal.sent!} max={day} start={appeal.answered!} onSave={(answers, on) => markAnswered(appeal.id, answers, on)} />}
+            {!appeal.reviewAsked && <AnswerForm key={JSON.stringify(appeal.answers)} title="Change the answer" claims={claims} saved={appeal.answers} min={appeal.sent!} max={day} start={appeal.answered!} onSave={(answers, on) => markAnswered(appeal.id, answers, on)} />}
           </Step>
         ) : (
           <Step title={stage === 'overdue' ? `${appeal.plan} is late` : view.answerDue ? `Answer due by ${formatDay(view.answerDue)}` : 'Waiting for an answer'}>
@@ -294,9 +295,7 @@ function AnswerForm({ title, claims, saved, min, max, start, onSave }: AnswerFor
       const result = resultOf(claim);
       if (result === 'waiting') return [];
       if (result === 'refused') return [[claim.id, { result }]];
-      const before = saved[claim.id];
-      const amount = round(amountOf(claim));
-      return [[claim.id, before?.result === 'paid' && before.amount === amount ? before : { result, amount }]];
+      return [[claim.id, { result, amount: round(amountOf(claim)) }]];
     })), on);
   }
 
