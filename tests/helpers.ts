@@ -1,33 +1,27 @@
-import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
-import { parseClaimsCSV } from '@/lib/csv-parser';
-import type { Claim, PBMName } from '@/types';
+import { readFileSync } from 'node:fs';
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { readPrices, type PriceFile } from '@/lib/prices';
+import { SAMPLE_PHARMACY, sampleClaims, sampleWorkspace } from '@/lib/sample';
+import type { Claim, Pharmacy } from '@/lib/types';
 
-const HEADER = 'Rx Number,NDC Number,Drug Name,Quantity,Fill Date,PBM,BIN,PCN,Group Number,Member ID,Patient State,Paid Amount,Acquisition Cost';
+export const CSV = readFileSync('public/sample-data/claims.csv', 'utf8');
+export const PRICES = readPrices(JSON.parse(readFileSync('public/sample-data/prices.json', 'utf8')) as PriceFile);
+export const PHARMACY: Pharmacy = SAMPLE_PHARMACY;
 
-interface Row {
-  rx?: number;
-  filled?: string; // MM/dd/yyyy
-  pbm?: PBMName;
-  paid?: string;
-  cost?: string;
+export const sample = () => sampleWorkspace(sampleClaims(CSV));
+
+export function claim(change: Partial<Claim> = {}): Claim {
+  return {
+    id: change.rx ?? '1000001', rx: '1000001', ndc: '00093720198', drug: 'Test drug 10 mg tablet', quantity: 30,
+    filled: '2026-02-20', plan: 'CVS Caremark', bin: '004336', pcn: 'ADV', paid: 5, cost: 12.5, ...change,
+  };
 }
 
-export function makeClaims(rows: Row[]): Claim[] {
-  const lines = rows.map(({ rx = 1000001, filled = '02/20/2026', pbm = 'Humana', paid = '8.00', cost = '20.00' }) =>
-    `${rx},65862815490,"Aripiprazole 10mg",30,${filled},${pbm},610279,HUMPRA,HM1,AB1,KY,${paid},${cost}`);
-  return parseClaimsCSV([HEADER, ...lines].join('\n'), 'pharmacy').claims;
-}
-
-/** The text on each page. pdf-lib writes text as hex strings inside compressed page streams. */
-export async function readPDF(bytes: Uint8Array): Promise<string[]> {
-  const doc = await PDFDocument.load(bytes);
-  return doc.getPages().map((page) => {
-    const contents = page.node.Contents();
-    const streams = contents instanceof PDFArray ? contents.asArray().map((ref) => doc.context.lookup(ref)) : [contents];
-    return streams
-      .filter((s): s is PDFRawStream => s instanceof PDFRawStream)
-      .map((s) => Buffer.from(decodePDFRawStream(s).decode()).toString('latin1'))
-      .flatMap((s) => [...s.matchAll(/<([0-9A-Fa-f]*)> Tj/g)].map((m) => Buffer.from(m[1]!, 'hex').toString('latin1')))
-      .join('\n');
-  });
+/** The text of a PDF, page by page. */
+export async function pdfPages(bytes: Uint8Array): Promise<string[]> {
+  const pdf = await getDocument({ data: bytes.slice(), verbosity: 0 }).promise;
+  return Promise.all(Array.from({ length: pdf.numPages }, async (_, i) => {
+    const { items } = await (await pdf.getPage(i + 1)).getTextContent();
+    return items.map((item) => ('str' in item ? item.str : '')).join(' ').replace(/\s+/g, ' ');
+  }));
 }

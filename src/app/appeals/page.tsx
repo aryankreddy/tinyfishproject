@@ -1,331 +1,118 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { Suspense, useState } from 'react';
 import Link from 'next/link';
-import { formatDay } from '@/lib/dates';
-import type { Appeal, AppealStatus, PBMName } from '@/types';
-
-
-type LoadState = 'loading' | 'loaded' | 'empty' | 'error';
-
-interface SubmitModalState {
-  appeal: Appeal;
-  confirming: boolean;
-}
-
-const METHOD_LABELS: Record<string, string> = {
-  fax: 'Fax',
-  email: 'Email',
-  portal: 'Portal Upload',
-};
-
-const METHOD_ICONS: Record<string, string> = {
-  fax: 'Fax to',
-  email: 'Email to',
-  portal: 'Upload to',
-};
+import { useRouter, useSearchParams } from 'next/navigation';
+import AppealDetail from '@/components/AppealDetail';
+import Header from '@/components/Header';
+import { Sticker, daysLeftText } from '@/components/Sticker';
+import { useStore } from '@/components/store';
+import type { AppealView } from '@/lib/desk';
+import { daysBetween, formatDay } from '@/lib/dates';
+import { appealFile } from '@/lib/documents';
+import { downloadAll } from '@/lib/download';
+import { count, money, total } from '@/lib/money';
 
 export default function AppealsPage() {
-  const [appeals, setAppeals] = useState<Appeal[]>([]);
-  const [loadState, setLoadState] = useState<LoadState>('loading');
-  const [submitModal, setSubmitModal] = useState<SubmitModalState | null>(null);
-  const [filterPBM, setFilterPBM] = useState<PBMName | ''>('');
-  const [filterStatus, setFilterStatus] = useState<string>('');
-
-  useEffect(() => {
-    async function fetchAppeals() {
-      try {
-        const params = new URLSearchParams();
-        if (filterPBM) params.set('pbm_name', filterPBM);
-        if (filterStatus) params.set('status', filterStatus);
-
-        const res = await fetch(`/api/appeals?${params.toString()}`);
-        const json = await res.json() as { data: Appeal[] | null; error: string | null };
-
-        if (!res.ok || json.error) {
-          setLoadState('error');
-          return;
-        }
-
-        if (!json.data || json.data.length === 0) {
-          setAppeals([]);
-          setLoadState('empty');
-          return;
-        }
-
-        setAppeals(json.data);
-        setLoadState('loaded');
-      } catch {
-        setLoadState('error');
-      }
-    }
-
-    fetchAppeals();
-  }, [filterPBM, filterStatus]);
-
-  const handleSubmit = useCallback(async (appeal: Appeal) => {
-    setSubmitModal({ appeal, confirming: true });
-
-    try {
-      const res = await fetch('/api/appeals', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ appealId: appeal.id, status: 'submitted' }),
-      });
-
-      const json = await res.json() as { data: { submitted_at: string | null } | null; error: string | null };
-
-      if (!res.ok || !json.data) {
-        setSubmitModal(null);
-        return;
-      }
-
-      // Update local state
-      setAppeals(prev => prev.map(a =>
-        a.id === appeal.id
-          ? { ...a, status: 'submitted' as const, submitted_at: json.data!.submitted_at }
-          : a
-      ));
-      setSubmitModal(null);
-    } catch {
-      setSubmitModal(null);
-    }
-  }, []);
-
-  // Group appeals by PBM for organized display
-  const groupedAppeals = appeals.reduce<Record<string, Appeal[]>>((acc, appeal) => {
-    const key = appeal.pbm_name;
-    if (!acc[key]) acc[key] = [];
-    acc[key]!.push(appeal);
-    return acc;
-  }, {});
-
-  const countOf = (status: AppealStatus) => appeals.filter(a => a.status === status).length;
-
-  const PBM_OPTIONS: PBMName[] = ['OptumRx', 'Humana', 'Express Scripts', 'CVS Caremark', 'Prime Therapeutics'];
-
   return (
-    <div className="min-h-screen bg-gray-50">
-      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
-        <div className="mb-6">
-          <h1 className="text-2xl font-bold text-gray-900">Appeals</h1>
-          <p className="mt-1 text-sm text-gray-500">
-            Appeals written so far. Marking one as sent only records it here; this app does not send anything.
-          </p>
-        </div>
-
-        {/* Summary strip */}
-        {loadState === 'loaded' && (
-          <div className="mb-6 flex flex-wrap gap-3">
-            <div className="rounded-lg border border-gray-200 bg-white px-5 py-3 shadow-sm">
-              <span className="text-sm text-gray-500">Total: </span>
-              <span className="font-bold text-gray-900">{appeals.length}</span>
-            </div>
-            <div className="rounded-lg border border-amber-200 bg-amber-50 px-5 py-3 shadow-sm">
-              <span className="text-sm text-amber-700">Draft: </span>
-              <span className="font-bold text-amber-700">{countOf('draft')}</span>
-            </div>
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-5 py-3 shadow-sm">
-              <span className="text-sm text-emerald-700">Submitted: </span>
-              <span className="font-bold text-emerald-700">{countOf('submitted')}</span>
-            </div>
-            <div className="rounded-lg border border-gray-200 bg-white px-5 py-3 shadow-sm">
-              <span className="text-sm text-gray-500">Approved: </span>
-              <span className="font-bold text-gray-900">{countOf('approved')}</span>
-            </div>
-            <div className="rounded-lg border border-gray-200 bg-white px-5 py-3 shadow-sm">
-              <span className="text-sm text-gray-500">Denied: </span>
-              <span className="font-bold text-gray-900">{countOf('denied')}</span>
-            </div>
-          </div>
-        )}
-
-        {/* Filters */}
-        {(loadState === 'loaded' || filterPBM || filterStatus) && (
-          <div className="mb-6 flex items-center gap-3">
-            <select
-              aria-label="PBM"
-              value={filterPBM}
-              onChange={e => setFilterPBM(e.target.value as PBMName | '')}
-              className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-700 shadow-sm"
-            >
-              <option value="">All PBMs</option>
-              {PBM_OPTIONS.map(p => <option key={p} value={p}>{p}</option>)}
-            </select>
-            <select
-              aria-label="Status"
-              value={filterStatus}
-              onChange={e => setFilterStatus(e.target.value)}
-              className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-700 shadow-sm"
-            >
-              <option value="">All Statuses</option>
-              <option value="draft">Draft</option>
-              <option value="submitted">Submitted</option>
-              <option value="pending">Pending</option>
-              <option value="approved">Approved</option>
-              <option value="denied">Denied</option>
-            </select>
-          </div>
-        )}
-
-        {/* Loading */}
-        {loadState === 'loading' && (
-          <div className="flex flex-col items-center justify-center py-20">
-            <div className="h-8 w-8 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />
-            <p className="mt-4 text-sm text-gray-500">Loading appeals...</p>
-          </div>
-        )}
-
-        {/* Error */}
-        {loadState === 'error' && (
-          <div className="rounded-lg border border-red-200 bg-red-50 p-8 text-center">
-            <p className="text-sm text-red-700">Failed to load appeals.</p>
-            <button type="button" onClick={() => window.location.reload()} className="mt-3 text-sm font-medium text-red-600 underline">
-              Retry
-            </button>
-          </div>
-        )}
-
-        {/* Empty */}
-        {loadState === 'empty' && (
-          <div className="rounded-lg border border-gray-200 bg-white p-12 text-center shadow-sm">
-            <svg className="mx-auto mb-4 h-12 w-12 text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
-            </svg>
-            <p className="text-sm text-gray-500 mb-4">{filterPBM || filterStatus ? 'No appeals match these filters.' : 'No appeals yet. Pick claims on the dashboard to write some.'}</p>
-            <Link
-              href="/dashboard"
-              className="inline-flex items-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-blue-700 transition-colors"
-            >
-              Go to Dashboard
-            </Link>
-          </div>
-        )}
-
-        {/* Appeals grouped by PBM */}
-        {loadState === 'loaded' && Object.entries(groupedAppeals).map(([pbmName, pbmAppeals]) => (
-          <div key={pbmName} className="mb-6 rounded-lg border border-gray-200 bg-white shadow-sm overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 bg-gray-50 px-5 py-3">
-              <div>
-                <h3 className="text-sm font-semibold text-gray-900">{pbmName}</h3>
-                <p className="text-xs text-gray-500">
-                  {pbmAppeals.length} appeal{pbmAppeals.length !== 1 ? 's' : ''}, {METHOD_LABELS[pbmAppeals[0]?.submission_method ?? ''] ?? 'Unknown'}
-                </p>
-              </div>
-              <p className="text-xs text-gray-500">
-                {pbmAppeals[0]?.submission_channel_details}
-              </p>
-            </div>
-
-            <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-100 text-sm">
-              <thead>
-                <tr className="bg-gray-50/50">
-                  <th className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Rx Number</th>
-                  <th className="hidden px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase sm:table-cell">Method</th>
-                  <th className="hidden px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase sm:table-cell">Target</th>
-                  <th className="px-4 py-2 text-center text-xs font-medium text-gray-500 uppercase">Status</th>
-                  <th className="px-4 py-2 text-center text-xs font-medium text-gray-500 uppercase">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-50">
-                {pbmAppeals.map(appeal => (
-                  <tr key={appeal.id}>
-                    <td className="px-4 py-2.5 text-gray-600 font-mono text-xs">{appeal.claim_id.split('-')[1]}</td>
-                    <td className="hidden px-4 py-2.5 text-gray-600 capitalize sm:table-cell">{appeal.submission_method}</td>
-                    <td className="hidden px-4 py-2.5 text-xs text-gray-600 sm:table-cell">{appeal.submission_channel_details}</td>
-                    <td className="px-4 py-2.5 text-center">
-                      <StatusBadge status={appeal.status} />
-                    </td>
-                    <td className="px-4 py-2.5 text-center">
-                      {appeal.status === 'draft' && (
-                        <button
-                          type="button"
-                          onClick={() => setSubmitModal({ appeal, confirming: false })}
-                          className="rounded bg-blue-600 px-3 py-1 text-xs font-medium text-white hover:bg-blue-700 transition-colors"
-                        >
-                          Mark as sent
-                        </button>
-                      )}
-                      {appeal.status === 'submitted' && appeal.submitted_at && (
-                        <span className="text-xs text-gray-400">
-                          {formatDay(appeal.submitted_at)}
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            </div>
-          </div>
-        ))}
-      </main>
-
-      {/* Submit Confirmation Modal */}
-      {submitModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-lg border border-gray-200 bg-white shadow-xl">
-            <div className="border-b border-gray-100 px-6 py-4">
-              <h3 className="text-lg font-semibold text-gray-900">Mark as sent</h3>
-            </div>
-
-            <div className="px-6 py-5 space-y-4">
-              <div className="rounded-md bg-blue-50 border border-blue-100 p-4">
-                <p className="text-sm text-blue-800">
-                  The pharmacy sends this one itself:
-                </p>
-                <p className="mt-2 break-words text-lg font-semibold text-blue-900">
-                  {METHOD_ICONS[submitModal.appeal.submission_method]} {submitModal.appeal.submission_channel_details}
-                </p>
-              </div>
-
-              <div className="text-sm text-gray-500 space-y-1">
-                <p><span className="font-medium text-gray-700">PBM:</span> {submitModal.appeal.pbm_name}</p>
-                <p><span className="font-medium text-gray-700">Method:</span> {METHOD_LABELS[submitModal.appeal.submission_method]}</p>
-              </div>
-
-              <p className="text-xs text-gray-500">
-                This only updates the list here. RxRecoup does not send anything.
-              </p>
-            </div>
-
-            <div className="flex justify-end gap-3 border-t border-gray-100 px-6 py-4">
-              <button
-                type="button"
-                onClick={() => setSubmitModal(null)}
-                className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSubmit(submitModal.appeal)}
-                disabled={submitModal.confirming}
-                className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-blue-700 disabled:bg-gray-300 transition-colors"
-              >
-                {submitModal.confirming ? 'Saving...' : 'Mark as sent'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+    <>
+      <Header />
+      <Suspense><Appeals /></Suspense>
+    </>
   );
 }
 
-function StatusBadge({ status }: { status: string }) {
-  const styles: Record<string, string> = {
-    draft: 'bg-amber-100 text-amber-700',
-    submitted: 'bg-emerald-100 text-emerald-700',
-    pending: 'bg-blue-100 text-blue-700',
-    approved: 'bg-green-100 text-green-700',
-    denied: 'bg-red-100 text-red-700',
-  };
+const SECTIONS: { title: string; stages: AppealView['stage'][] }[] = [
+  { title: 'Ready to send', stages: ['draft'] },
+  { title: 'No answer in time', stages: ['overdue'] },
+  { title: 'Waiting for an answer', stages: ['waiting'] },
+  { title: 'Answered', stages: ['answered'] },
+];
+
+function Appeals() {
+  const { appeals, workspace: { day, pharmacy, madeUp }, prices } = useStore();
+  const router = useRouter();
+  const openId = useSearchParams().get('open');
+  const [zipFailed, setZipFailed] = useState(false);
+
+  const sections = SECTIONS.map(({ title, stages }) => ({ title, list: appeals.filter((view) => stages.includes(view.stage)) })).filter(({ list }) => list.length > 0);
+  const opened = appeals.find((view) => view.appeal.id === openId) ?? null;
+  const shown = opened ?? sections[0]?.list[0] ?? null; // on a laptop something is always open beside the list
+  const drafts = appeals.filter((view) => view.stage === 'draft' && !view.expired);
+  const won = total(appeals.map((view) => view.won));
+
+  async function downloadDrafts() {
+    setZipFailed(false);
+    try {
+      const files = await Promise.all(drafts.map(({ appeal, claims }) => appealFile({ plan: appeal.plan, claims, pharmacy, day, prices, sample: madeUp })));
+      await downloadAll(files, `appeals-${day}.zip`);
+    } catch {
+      setZipFailed(true);
+    }
+  }
+
+  if (appeals.length === 0) {
+    return (
+      <main className="mx-auto max-w-7xl px-4 py-10 sm:px-8">
+        <h1 className="wide text-3xl font-extrabold">No appeals yet</h1>
+        <p className="mt-3 text-lg text-soft">Tick claims on the desk and choose <strong>Write the appeals</strong>. They will appear here.</p>
+        <Link href="/" className="press mt-6 inline-block rounded-md bg-go px-5 py-3 font-bold text-white">Go to the desk</Link>
+      </main>
+    );
+  }
 
   return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${styles[status] ?? 'bg-gray-100 text-gray-600'}`}>
-      {status}
-    </span>
+    <main className="mx-auto grid max-w-7xl grid-cols-[minmax(0,1fr)] gap-8 px-4 py-6 sm:px-8 lg:grid-cols-[320px_minmax(0,1fr)]">
+      <div className={opened ? 'hidden lg:block' : ''}>
+        <h1 className="wide text-3xl font-extrabold">Appeals</h1>
+        {won > 0 && <p className="mt-1 text-soft">{money(won)} won so far{madeUp && ', on made-up answers'}.</p>}
+        {drafts.length > 1 && (
+          <button type="button" onClick={downloadDrafts} className="press mt-4 h-11 w-full rounded-md bg-go px-4 font-bold text-white hover:bg-bottle">
+            Download all {drafts.length} drafts
+          </button>
+        )}
+        {zipFailed && <p role="alert" className="mt-2 text-stop">The files could not be made. Open each draft and download it there.</p>}
+        {sections.map(({ title, list }) => (
+          <section key={title} className="mt-6">
+            <h2 className="pb-1.5 text-lg font-bold">{title}</h2>
+            <ul className="divide-y divide-line border-y border-line">
+              {list.map((view) => (
+                <li key={view.appeal.id}>
+                  <Link href={`/appeals?open=${view.appeal.id}`} aria-current={view === shown || undefined} className="block px-3 py-3 hover:bg-label lg:aria-[current=true]:bg-label">
+                    <span className="flex items-baseline justify-between gap-3">
+                      <strong className="text-lg">{view.appeal.plan}</strong>
+                      <span className="font-bold">{money(view.short)}</span>
+                    </span>
+                    <span className="mt-1 flex items-center justify-between gap-3 text-sm text-soft">
+                      {count(view.claims.length, 'claim')}
+                      <StageSticker view={view} day={day} />
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+      {shown && (
+        <div className={opened ? '' : 'hidden lg:block'}>
+          <button type="button" onClick={() => router.push('/appeals')} className="mb-4 font-semibold text-go underline lg:hidden">All appeals</button>
+          <AppealDetail key={shown.appeal.id} view={shown} />
+        </div>
+      )}
+    </main>
   );
+}
+
+function StageSticker({ view, day }: { view: AppealView; day: string }) {
+  if (view.expired) return <Sticker tone="plain">Too late to send</Sticker>;
+  if (view.stage === 'draft') {
+    const left = view.sendBy === null ? null : daysBetween(day, view.sendBy);
+    return left === null ? <Sticker tone="open">No known deadline</Sticker> : <Sticker tone={left <= 1 ? 'soon' : 'open'}>{daysLeftText(left)}</Sticker>;
+  }
+  if (view.stage === 'overdue') return <Sticker tone="soon">Was due {formatDay(view.answerDue!, 'MMM d')}</Sticker>;
+  if (view.stage === 'waiting') return <Sticker tone="plain">{view.answerDue ? `Due ${formatDay(view.answerDue, 'MMM d')}` : `Sent ${formatDay(view.appeal.sent!, 'MMM d')}`}</Sticker>;
+  const canReview = view.refused.some((claim) => claim.status === 'refused') && view.reviewBy !== null && view.reviewBy >= day;
+  if (canReview) return <Sticker tone="soon">{view.refused.length} refused, act by {formatDay(view.reviewBy!, 'MMM d')}</Sticker>;
+  return view.won > 0 ? <Sticker tone="good">Won {money(view.won)}</Sticker> : <Sticker tone="stop">Refused</Sticker>;
 }

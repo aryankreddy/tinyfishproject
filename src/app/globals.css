@@ -1,19 +1,77 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+@theme {
+  --font-sans: "Archivo Variable", system-ui, sans-serif;
+
+  --color-page: #f2f5f2;
+  --color-label: #ffffff;
+  --color-ink: #12231c;
+  --color-soft: #53655c;
+  --color-line: #d3dcd6;
+
+  /* The band: the green of a pharmacy sign */
+  --color-bottle: #0d3528;
+  --color-bottle-deep: #092a1f;
+  --color-bottle-line: #2b5a49;
+  --color-bottle-soft: #a9c9bb;
+
+  /* Status, borrowed from the warning stickers on pill bottles */
+  --color-open: #ffcf3f;
+  --color-soon: #ff8a3d;
+  --color-lost: #2f6250;
+  --color-sent: #8ed8b8;
+  --color-stop: #b3361f;
+  --color-go: #0b6e4b;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+html {
+  background: var(--color-page);
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-geist-sans), sans-serif;
+p, li, dd { text-wrap: pretty; }
+h1, h2, h3 { text-wrap: balance; }
+
+.wide { font-stretch: 118%; }
+.narrow { font-stretch: 84%; }
+
+:focus-visible {
+  outline: 3px solid var(--color-go);
+  outline-offset: 2px;
+}
+.on-bottle :focus-visible, .on-bottle:focus-visible { outline-color: var(--color-open); }
+
+dialog::backdrop { background: rgb(9 42 31 / 0.55); }
+
+/* Buttons press in a little, so a click is felt */
+.press { transition: transform 140ms var(--ease-out), background-color 140ms ease; }
+.press:active:not(:disabled) { transform: scale(0.97); }
+
+/* The money blocks slide to their new deadline when the state or the day changes */
+.money-block {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  transform: translate(calc(var(--x) * 1cqw), calc(var(--y) * -1px));
+  transition: transform 700ms var(--ease-out), height 700ms var(--ease-out), background-color 300ms ease;
+}
+
+/* The slider's handle is the "today" line on the chart */
+.day-slider { appearance: none; background: none; height: 32px; cursor: grab; }
+.day-slider:active { cursor: grabbing; }
+.day-slider::-webkit-slider-runnable-track { height: 2px; background: var(--color-bottle-line); }
+.day-slider::-moz-range-track { height: 2px; background: var(--color-bottle-line); }
+.day-slider::-webkit-slider-thumb {
+  appearance: none; width: 28px; height: 28px; margin-top: -13px; border-radius: 999px;
+  background: #fff; border: 7px solid var(--color-open);
+}
+.day-slider::-moz-range-thumb { width: 14px; height: 14px; border-radius: 999px; background: #fff; border: 7px solid var(--color-open); }
+
+@media (prefers-reduced-motion: reduce) {
+  .money-block, .press { transition: none; }
+  .press:active:not(:disabled) { transform: none; }
 }
