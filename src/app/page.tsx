@@ -78,7 +78,8 @@ export default function DeskPage() {
             </div>
           )}
           <div className="flex flex-wrap items-end justify-between gap-x-12 gap-y-5">
-            <div>
+            {/* Room for the full headline, so "Next day" stays under the cursor when the orange line comes and goes */}
+            <div className={mode === 'sample' ? 'sm:min-h-42' : undefined}>
               <h1 className="wide text-3xl leading-[1.08] font-extrabold tracking-tight sm:text-5xl">
                 {winnable > 0 ? `${dollars(winnable)} can still be won back.` : undated > 0 ? `${dollars(undated)} may still be won back.` : 'Nothing is left to appeal.'}
                 {goneTomorrow >= 1 && <span className="block text-soon">{dollars(goneTomorrow)} of it is gone after today.</span>}
