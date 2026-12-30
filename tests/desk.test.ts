@@ -140,3 +140,7 @@ test('a Medicare claim keeps its plan\'s own deadline, and never goes in a lette
   const views = drafts.map((draft) => readAppeal({ ...draft, sent: '2026-02-26' }, readDesk({ ...workspace, appeals: drafts }, null), 'TN', '2026-02-26'));
   assert.deepEqual(views.map((view) => [view.name, view.state, view.answerDue !== null]).sort(), [['Humana Medicare', '', false], ['Humana', 'TN', true]]);
 });
+
+test('the sample has no Humana claims, because Tennessee\'s law leaves out Medicare and Humana sells little else', () => {
+  assert.equal(sample().claims.some((claim) => claim.plan === 'Humana'), false);
+});

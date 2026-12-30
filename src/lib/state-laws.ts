@@ -39,6 +39,8 @@ export interface StateLaw {
   review?: Review;
   /** What must reach the plan with the appeal, besides the invoices, before its time to answer starts. */
   startsWith?: { form: Link; certify: string };
+  /** Where the law bans paying below the pharmacy's own cost, what the letter asks for because of it. */
+  actualCost?: { rule: string; ask: string };
   citation: string;
   url: string;
   also?: Link;
@@ -143,6 +145,10 @@ export const STATE_LAWS: Record<string, StateLaw> = {
     startsWith: {
       form: { label: 'Tennessee\'s standard appeal form', url: 'https://www.tn.gov/content/dam/tn/commerce/documents/insurance/pbm/StandardAppealForm012023.pdf' },
       certify: 'We certify that we have given you all invoices or other records showing our actual cost for each drug above, after all discounts, price concessions, rebates and other reductions received as of the date of this appeal.',
+    },
+    actualCost: {
+      rule: 'Tennessee law does not allow a pharmacy benefits manager to pay a pharmacy less than its actual cost for a drug (Tenn. Code Ann. § 56-7-3206(c)(1)).',
+      ask: 'Please raise each payment to at least our actual cost, and let us reverse and rebill each claim at no charge.',
     },
     note: 'The plan\'s 7 business days start once it has a completed appeal form, the invoices, and the pharmacy\'s statement that they show its true cost.',
   },

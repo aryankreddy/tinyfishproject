@@ -89,9 +89,12 @@ export function guessPlan(name: string): Plan | null {
   return PLAN_WORDS.find(([pattern]) => pattern.test(name))?.[1] ?? null;
 }
 
-/** "HUMANA PART D" and the like, or a processor code that starts with MEDD. */
+/**
+ * "HUMANA PART D" and the like, or a processor code that starts with MEDD. Humana left employer
+ * insurance in 2025 (its 2025 annual report), so its claims count as Medicare unless they say Medicaid.
+ */
 export function isMedicare(name: string, pcn: string): boolean {
-  return /medicare|\bpart\s*d\b|\bpdp\b|\bmapd\b/i.test(name) || /^medd/i.test(pcn);
+  return (/humana/i.test(name) && !/medicaid/i.test(name)) || /medicare|\bpart\s*d\b|\bpdp\b|\bmapd\b/i.test(name) || /^medd/i.test(pcn);
 }
 
 /** Every plan name in the file with the company the app takes it for, most common first. */

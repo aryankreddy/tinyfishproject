@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import readExcelFile from 'read-excel-file/node';
-import { OPTUM_COLUMNS, appealFile, lateAnswerFile, reviewFile, type Packet } from '@/lib/documents';
+import { OPTUM_COLUMNS, appealFile, lateAnswerFile, reviewFile, reviewRequests, type Packet } from '@/lib/documents';
 import { PLANS } from '@/lib/types';
 import { PHARMACY, PRICES, claim, pdfPages } from './helpers';
 
@@ -49,7 +49,7 @@ test('the OptumRx file keeps its columns, start row and amounts', async () => {
   assert.equal(first[6], '00093720198');
   assert.equal(first[10], 0.4167);
   assert.equal(first[13], 5);
-  assert.match(String(first[9]), /WHOLESALER/); // Tennessee needs it
+  assert.match(String(first[9]), /Wholesaler: Example/); // Tennessee needs it
   assert.equal(totals.at(-1)!.at(-1), 9.7);
 });
 
@@ -60,9 +60,9 @@ test('the late-answer letter names both dates and the rule, and only exists wher
 });
 
 test('the state summary gives grounds, basis and relief', async () => {
-  const text = (await pdfPages((await reviewFile(packet(), '2026-02-20')).bytes)).join(' ');
-  for (const part of ['Grounds:', 'Basis:', 'Relief requested:', '$9.70', 'To attach:']) assert.ok(text.includes(part), part);
-  await assert.rejects(reviewFile(packet({ pharmacy: { ...PHARMACY, state: 'OH' } }), '2026-02-20'));
+  const text = (await pdfPages((await reviewFile(packet(), '2026-02-20', {})).bytes)).join(' ');
+  for (const part of ['Grounds:', 'Basis:', 'Relief requested:', '$9.70', 'Attached:']) assert.ok(text.includes(part), part);
+  await assert.rejects(reviewFile(packet({ pharmacy: { ...PHARMACY, state: 'OH' } }), '2026-02-20', {}));
 });
 
 test('a Tennessee letter carries the certification the plan\'s clock waits for, and others do not', async () => {
@@ -80,4 +80,40 @@ test('sample rows for OptumRx say so in the row itself, because rows get pasted 
 test('a letter says when the amounts include the patient\'s share', async () => {
   const text = (await pdfPages((await appealFile(packet({ claims: [claim({ patient: 2 })] }))).bytes)).join(' ');
   assert.ok(text.includes('include what the patient paid'));
+});
+
+test('a Tennessee letter asks for the pharmacy\'s actual cost, which its law guarantees, and other states ask for a price review', async () => {
+  const text = async (state: string) => (await pdfPages((await appealFile(packet({ pharmacy: { ...PHARMACY, state } }))).bytes)).join(' ');
+  const tennessee = await text('TN');
+  assert.match(tennessee, /less than its actual cost.*§ 56-7-3206\(c\)\(1\).*reverse and rebill/);
+  assert.doesNotMatch(tennessee, /MAC price|NADAC/);
+  assert.match(await text('OH'), /review the MAC price/);
+});
+
+test('a law\'s section sign prints as itself', async () => {
+  const text = (await pdfPages((await appealFile(packet({ pharmacy: { ...PHARMACY, state: 'IA' } }))).bytes)).join(' ');
+  assert.match(text, /Iowa Code § 510B/);
+});
+
+test('the state gets one request for each drug and refusal reason, and each says the reason', async () => {
+  const claims = [claim(), claim({ rx: '1000002' }), claim({ rx: '1000003', ndc: '00054037225' }), claim({ rx: '1000004' })];
+  const answers = { 1000001: { result: 'refused', reason: 'cheaper' }, 1000002: { result: 'refused', reason: 'cheaper' }, 1000003: { result: 'refused', reason: 'cheaper' }, 1000004: { result: 'refused', reason: 'late' } } as const;
+  assert.deepEqual(reviewRequests(claims, answers).map((group) => group.length), [2, 1, 1]);
+  const pages = await pdfPages((await reviewFile(packet({ claims }), '2026-02-20', answers)).bytes);
+  assert.equal(pages.length, 3);
+  assert.match(pages[0]!, /the 2 claims below.*available for less from another wholesaler/);
+  assert.match(pages[2]!, /came too late/);
+});
+
+test('letters say where to send them, who supplied the drugs, and leave room to sign', async () => {
+  const sent = (await pdfPages((await appealFile(packet({ plan: 'Express Scripts' }))).bytes)).join(' ');
+  for (const part of ['prc.express-scripts.com', 'Example Drug Wholesale', 'Nashville, TN 37201', 'Signature, name and title']) assert.ok(sent.includes(part), part);
+  assert.match((await pdfPages((await lateAnswerFile(packet({ plan: 'Express Scripts' }), '2026-02-13', '2026-02-25')).bytes)).join(' '), /prc\.express-scripts\.com/);
+});
+
+test('the average cost is only mentioned when every claim is below it', async () => {
+  const text = async (claims: Packet['claims']) => (await pdfPages((await appealFile(packet({ claims, pharmacy: { ...PHARMACY, state: 'OH' } }))).bytes)).join(' ');
+  const known = claim({ ndc: '00904758104', quantity: 180, paid: 0.5, cost: 131.52 });
+  assert.match(await text([known]), /NADAC/);
+  assert.doesNotMatch(await text([known, claim({ rx: '1000002', ndc: '99999999999' })]), /NADAC/);
 });

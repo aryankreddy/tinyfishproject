@@ -12,6 +12,8 @@ It is a working prototype on made-up claims. No pharmacy has used it, and it doe
 
 ## Why it matters
 
+Since January 2023, [Tennessee law](https://publications.tnsosfiles.com/acts/112/pub/pc1070.pdf) has said a plan cannot pay a pharmacy less than its actual cost for a drug. It still happens, and the pharmacy has to appeal to get the difference.
+
 Appeals can work, but a refusal is often where they stop. Tennessee audits the companies that run drug plans, and its reports count what happened to price appeals:
 
 | Plan | Year | Appeals the plan refused | Refusals the state overturned, of those it reviewed |
@@ -22,7 +24,7 @@ Appeals can work, but a refusal is often where they stop. Tennessee audits the c
 
 Few refusals got that far. The state reviewed 3% of Express Scripts' refusals, 2% of OptumRx's and 15% of CVS Caremark's. Each win is small, with a median between $12.64 and $21.36 in the same reports, so an appeal has to be quick to be worth writing.
 
-The deadline matters as much as the price. On the first day of the sample, the same pharmacy could still win back $2,224 under Kentucky law and $578 under Tennessee law.
+The deadline matters as much as the price. On the first day of the sample, the same pharmacy could still win back $2,079 under Kentucky law and $570 under Tennessee law.
 
 ## Run it
 
@@ -83,7 +85,7 @@ npm run lint && npm run typecheck && npm test && npm run build
 **The law**
 
 - 18 states were checked. California and Georgia were read on unofficial copies. This is not legal advice.
-- State law may not apply to federal or self-funded plans. The app spots Medicare plans by name or processor code and uses the plan's own deadline for them. It cannot spot the others.
+- State law may not apply to federal or self-funded plans. Tennessee's leaves out Medicare drug plans, and in 2026 [a federal appeals court](https://law.justia.com/cases/federal/appellate-courts/ca6/25-5416/25-5416-2026-04-07.html) blocked other parts of its pharmacy law for self-funded employer plans. The app spots Medicare plans by name or processor code, and counts Humana as Medicare because it left employer insurance in 2025. It uses the plan's own deadline for them. It cannot spot self-funded plans.
 - Deadlines count from the fill date and do not skip holidays, so they can show a little early. A contract may give longer. Some states count from the day the claim was billed, so a claim billed before it was filled closes earlier than shown.
 - Mississippi shows no date, because some plans publish a longer deadline than its law allows.
 
@@ -95,7 +97,8 @@ npm run lint && npm run typecheck && npm test && npm run build
 
 **The appeals**
 
-- No plan has reviewed the letters.
+- No plan, lawyer or pharmacist has reviewed the letters. I checked the Tennessee ones line by line against the state's law and rules.
+- The Express Scripts contacts come from Mississippi documents and may differ elsewhere.
 - OptumRx only accepts its own spreadsheet, so the rows have to be pasted into it. CVS Caremark takes appeals through a form in its portal.
 - Tennessee also wants an appeal form for each claim. The app links to it but does not fill it in, because the form asks for patient details that the app does not collect.
 

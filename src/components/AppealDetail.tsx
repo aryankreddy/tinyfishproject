@@ -6,11 +6,11 @@ import { PdfPreview, SheetPreview } from '@/components/DocumentPreview';
 import Picker from '@/components/Picker';
 import { ClaimStatus } from '@/components/Status';
 import { useStore } from '@/components/store';
-import type { Answer, Day } from '@/lib/types';
+import { REASONS, type Answer, type Day, type Plan, type Reason } from '@/lib/types';
 import type { AppealView, DeskClaim } from '@/lib/desk';
 import { sendable } from '@/lib/desk';
 import { formatDay, periodText } from '@/lib/dates';
-import { appealFile, lateAnswerFile, reviewChecklist, reviewFile, type DocumentFile } from '@/lib/documents';
+import { appealFile, lateAnswerFile, reviewChecklist, reviewFile, reviewRequests, type DocumentFile } from '@/lib/documents';
 import { downloadFile } from '@/lib/download';
 import { count, money, round } from '@/lib/money';
 import { PLAN_RULES, TENNESSEE_RECORD } from '@/lib/plans';
@@ -32,6 +32,7 @@ export default function AppealDetail({ view }: { view: AppealView }) {
   const canReview = stage === 'answered' && view.reviewBy !== null && appeal.reviewAnswered === null && (withState || view.reviewBy >= day);
   const kind: Kind = lateWins ? 'late' : canReview ? 'review' : 'appeal';
   const forReview = owed.map((claim) => ({ ...claim, paid: round(claim.paid + claim.won) })); // what the plan has paid by now
+  const requests = reviewRequests(forReview, appeal.answers).length;
   const inLetter = appeal.sentWith ? desk.filter((claim) => appeal.sentWith!.includes(claim.id)).sort((x, y) => y.short - x.short) : claims;
   const firstFill = claims.map((claim) => claim.filled).sort()[0] ?? day;
   const stay = () => router.replace(`/appeals?open=${appeal.id}`, { scroll: false }); // the list reorders, and must not switch to another appeal
@@ -53,11 +54,7 @@ export default function AppealDetail({ view }: { view: AppealView }) {
           <Step title={view.sendBy ? `Send it by ${formatDay(view.sendBy)}` : 'Send it soon'}>
             {dropped > 0 && <p className="mb-3 text-urgent">{count(dropped, 'claim')} left out, because the last day has passed.</p>}
             <p>{rule.steps}</p>
-            <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-              <dt className="text-soft">{{ fax: 'Fax', email: 'Email', portal: 'Portal' }[rule.channel]}</dt>
-              <dd className="wrap-anywhere">{rule.channel === 'portal' ? <a href={rule.sendTo} target="_blank" rel="noreferrer" className="link">{rule.sendTo.replace('https://', '')}</a> : <Contact text={rule.sendTo} />}</dd>
-              {rule.alsoTakes.length > 0 && <><dt className="text-soft">Or</dt><dd className="wrap-anywhere">{rule.alsoTakes.join(', ')}</dd></>}
-            </dl>
+            <SendTo rule={rule} />
             <Invoices claims={claims} />
             {law?.startsWith && (
               <div className="mt-4">
@@ -99,7 +96,8 @@ export default function AppealDetail({ view }: { view: AppealView }) {
                     You can ask {law.review.who} to <a href={law.review.url} target="_blank" rel="noreferrer" className="link">review {owed.length === 1 ? 'it' : 'them'}</a> until <strong className="font-medium">{formatDay(view.reviewBy!)}</strong>.
                     {record && <> In {record.year}, it <a href={record.url} target="_blank" rel="noreferrer" className="link">sided with the pharmacy</a> on {record.overturned} of the {record.reviewed} {appeal.plan} refusals it reviewed.</>}
                   </p>
-                  <p className="mt-3">Send it with:</p>
+                  {requests > 1 && <p className="mt-3">The file has {requests} requests, one for each drug and reason. Send them separately.</p>}
+                  <p className="mt-3">Send {requests > 1 ? 'each' : 'it'} with:</p>
                   <ul className="list-disc pl-5 text-soft">{reviewChecklist(view.state).map((item) => <li key={item}>{item}</li>)}</ul>
                   {law.review.form && <p className="mt-1"><a href={law.review.form.url} target="_blank" rel="noreferrer" className="link">{law.review.form.label}</a></p>}
                   <div className="mt-4 flex flex-wrap items-end gap-3">
@@ -129,6 +127,7 @@ export default function AppealDetail({ view }: { view: AppealView }) {
                 <p>
                   In {law.name}, <a href={law.lateAnswerWins.url} target="_blank" rel="noreferrer" className="link">a late answer counts as a win</a>, if the plan had the appeal form, the invoices and your signed statement, and asked for nothing more.
                 </p>
+                <SendTo rule={rule} />
                 <div className="mt-4"><DownloadButton view={view} claims={claims} kind="late" /></div>
               </div>
             )}
@@ -151,11 +150,21 @@ export default function AppealDetail({ view }: { view: AppealView }) {
       </div>
 
       {!view.expired && (
-        <section className="rounded-xl bg-hover p-3 sm:p-6" aria-label={{ appeal: appeal.plan === 'OptumRx' ? 'Spreadsheet rows' : 'Letter', late: 'Late-answer letter', review: 'Summary for the state' }[kind]}>
+        <section className="rounded-xl bg-hover p-3 sm:p-6" aria-label={{ appeal: appeal.plan === 'OptumRx' ? 'Spreadsheet rows' : 'Letter', late: 'Late-answer letter', review: 'Request to the state' }[kind]}>
           <Preview view={view} claims={kind === 'review' ? forReview : kind === 'late' ? claims : inLetter} kind={kind} />
         </section>
       )}
     </article>
+  );
+}
+
+function SendTo({ rule }: { rule: (typeof PLAN_RULES)[Plan] }) {
+  return (
+    <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+      <dt className="text-soft">{{ fax: 'Fax', email: 'Email', portal: 'Portal' }[rule.channel]}</dt>
+      <dd className="wrap-anywhere">{rule.channel === 'portal' ? <a href={rule.sendTo} target="_blank" rel="noreferrer" className="link">{rule.sendTo.replace('https://', '')}</a> : <Contact text={rule.sendTo} />}</dd>
+      {rule.alsoTakes.length > 0 && <><dt className="text-soft">Or</dt><dd className="wrap-anywhere">{rule.alsoTakes.map((text) => <span key={text} className="block"><Contact text={text} /></span>)}</dd></>}
+    </dl>
   );
 }
 
@@ -222,14 +231,14 @@ function useDocument(view: AppealView, claims: DeskClaim[], kind: Kind): () => P
   const packet = { plan: appeal.plan, claims, pharmacy: { ...pharmacy, state: view.state }, prices, sample: madeUp, day: kind === 'appeal' ? (appeal.sent ?? day) : kind === 'review' ? (appeal.reviewAsked ?? day) : day };
   return () => {
     if (kind === 'late') return lateAnswerFile(packet, appeal.sent!, answerDue!);
-    return kind === 'review' ? reviewFile(packet, appeal.answered!) : appealFile(packet);
+    return kind === 'review' ? reviewFile(packet, appeal.answered!, appeal.answers) : appealFile(packet);
   };
 }
 
 function DownloadButton({ view, claims, kind }: { view: AppealView; claims: DeskClaim[]; kind: Kind }) {
   const make = useDocument(view, claims, kind);
   const [failed, setFailed] = useState(false);
-  const label = kind === 'late' ? 'Download the late-answer letter' : kind === 'review' ? 'Download the summary' : view.appeal.plan === 'OptumRx' ? 'Download the spreadsheet' : 'Download the letter';
+  const label = kind === 'late' ? 'Download the late-answer letter' : kind === 'review' ? 'Download for the state' : view.appeal.plan === 'OptumRx' ? 'Download the spreadsheet' : 'Download the letter';
   return (
     <>
       <button type="button" onClick={() => { setFailed(false); make().then(downloadFile, () => setFailed(true)); }} className="btn btn-main">{label}</button>
@@ -245,7 +254,7 @@ function Preview({ view, claims, kind }: { view: AppealView; claims: DeskClaim[]
   const [file, setFile] = useState<DocumentFile | null>(null);
   const [failed, setFailed] = useState(false);
   // The file only changes with these, and building it again on every render would redraw the pages
-  const version = [kind, view.appeal.id, view.appeal.sent, view.state, prices?.week, view.appeal.answered, ...claims.map((c) => `${c.id}/${c.paid}`)].join();
+  const version = [kind, view.appeal.id, view.appeal.sent, view.state, prices?.week, view.appeal.answered, ...claims.map((c) => `${c.id}/${c.paid}/${view.appeal.answers[c.id]?.reason}`)].join();
 
   useEffect(() => {
     if (isSheet) return;
@@ -270,11 +279,14 @@ interface AnswerFormProps extends Dated {
   onSave: (answers: Record<string, Answer>, on: Day) => void;
 }
 
+const WHY = [{ options: [{ value: '', label: 'Reason not given' }, { value: 'cheaper', label: 'Cheaper elsewhere' }, { value: 'invoice', label: 'Invoice problem' }, { value: 'late', label: 'Sent too late' }] }];
+
 /** One answer per claim. A new one starts as paid in full, so the user only changes what differs. */
 function AnswerForm({ title, claims, saved, min, max, start, onSave }: AnswerFormProps) {
   const { workspace: { madeUp } } = useStore();
   const [results, setResults] = useState<Record<string, Result>>(() => Object.fromEntries(Object.entries(saved).map(([id, answer]) => [id, answer.result])));
   const [amounts, setAmounts] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(saved).flatMap(([id, answer]) => (answer.result === 'paid' ? [[id, answer.amount.toFixed(2)]] : []))));
+  const [reasons, setReasons] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(saved).map(([id, answer]) => [id, answer.reason ?? ''])));
   const [on, setOn] = useState(start);
   const resultOf = (claim: DeskClaim) => results[claim.id] ?? 'paid';
   const amountOf = (claim: DeskClaim) => Number(amounts[claim.id] ?? claim.short.toFixed(2));
@@ -287,7 +299,8 @@ function AnswerForm({ title, claims, saved, min, max, start, onSave }: AnswerFor
     onSave(Object.fromEntries(claims.flatMap((claim): [string, Answer][] => {
       const result = resultOf(claim);
       if (result === 'waiting') return [];
-      if (result === 'refused') return [[claim.id, { result }]];
+      const reason = reasons[claim.id];
+      if (result === 'refused') return [[claim.id, { result, ...(reason && reason in REASONS && { reason: reason as Reason }) }]];
       return [[claim.id, { result, amount: round(amountOf(claim)) }]];
     })), on);
   }
@@ -305,9 +318,12 @@ function AnswerForm({ title, claims, saved, min, max, start, onSave }: AnswerFor
           <li key={claim.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
             <span className="w-full leading-tight"><span>{claim.drug}</span><span className="block text-sm text-soft">Rx {claim.rx}, {money(claim.short)} short</span></span>
             <Picker label={`Answer for ${claim.drug}, Rx ${claim.rx}`} value={resultOf(claim)} groups={RESULTS} onChange={(result) => setResults({ ...results, [claim.id]: result as Result })} className="w-36" />
-            <label className={`flex items-center gap-1 ${resultOf(claim) === 'paid' ? '' : 'invisible'}`}>
-              $<input type="number" min="0.01" max={claim.short} step="0.01" inputMode="decimal" value={amounts[claim.id] ?? claim.short.toFixed(2)} onChange={(event) => setAmounts({ ...amounts, [claim.id]: event.target.value })} aria-label={`Extra paid for ${claim.drug}, Rx ${claim.rx}`} className="h-9 w-24 rounded-lg border border-line px-2 text-right" />
-            </label>
+            {resultOf(claim) === 'paid' && (
+              <label className="flex items-center gap-1">
+                $<input type="number" min="0.01" max={claim.short} step="0.01" inputMode="decimal" value={amounts[claim.id] ?? claim.short.toFixed(2)} onChange={(event) => setAmounts({ ...amounts, [claim.id]: event.target.value })} aria-label={`Extra paid for ${claim.drug}, Rx ${claim.rx}`} className="h-9 w-24 rounded-lg border border-line px-2 text-right" />
+              </label>
+            )}
+            {resultOf(claim) === 'refused' && <Picker label={`Why it refused ${claim.drug}, Rx ${claim.rx}`} value={reasons[claim.id] ?? ''} groups={WHY} onChange={(reason) => setReasons({ ...reasons, [claim.id]: reason })} className="w-44" />}
           </li>
         ))}
       </ul>

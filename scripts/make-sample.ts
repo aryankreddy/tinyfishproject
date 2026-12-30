@@ -50,12 +50,13 @@ const DRUGS: { name: string; ndc: string; price: number; quantities: number[]; w
   { name: 'Ranolazine ER 1,000 mg tablet', ndc: '27241012602', price: 0.27574, quantities: [60], weight: 1 },
 ];
 
+// Express Scripts is here twice because it pays from more than one price list.
 const PLANS: { plan: Plan; bin: string; pcn: string; weight: number }[] = [
-  { plan: 'OptumRx', bin: '610014', pcn: 'OHPBLUE', weight: 22 },
-  { plan: 'Humana', bin: '610279', pcn: 'HUMPRA', weight: 24 },
+  { plan: 'OptumRx', bin: '610494', pcn: '9999', weight: 22 },
+  { plan: 'Express Scripts', bin: '003858', pcn: 'A4', weight: 24 },
   { plan: 'Express Scripts', bin: '003858', pcn: 'A4', weight: 20 },
   { plan: 'CVS Caremark', bin: '004336', pcn: 'ADV', weight: 20 },
-  { plan: 'Prime Therapeutics', bin: '600428', pcn: 'PRIME', weight: 14 },
+  { plan: 'Prime Therapeutics', bin: '011552', pcn: 'ILDR', weight: 14 },
 ];
 
 const FIRST = Date.UTC(2026, 0, 2);
@@ -79,12 +80,13 @@ const cents = (amount: number) => amount.toFixed(2);
 
 // The pharmacy buys each drug at one price. Now and then it overpays.
 const pharmacyPrice = new Map(DRUGS.map((d) => [d.ndc, d.price * (random() < 0.12 ? between(1.35, 1.7) : between(0.92, 1.12))]));
-// Each plan keeps one price per drug. Some sit below what the drug costs.
-const planPrice = new Map(PLANS.flatMap(({ plan }) => DRUGS.map((d) => [`${plan}/${d.ndc}`, d.price * (random() < 0.3 ? between(0.4, 0.9) : between(1.18, 1.6))])));
+// Each list keeps one price per drug. Some sit below what the drug costs.
+const planPrice = new Map(PLANS.flatMap((list) => DRUGS.map((d) => [`${PLANS.indexOf(list)}/${d.ndc}`, d.price * (random() < 0.3 ? between(0.4, 0.9) : between(1.18, 1.6))])));
 
 const rows: { day: number; line: string }[] = [];
 while (rows.length < CLAIMS) {
-  const { plan, bin, pcn } = weighted(PLANS);
+  const list = weighted(PLANS);
+  const { plan, bin, pcn } = list;
   const drug = weighted(DRUGS);
   const quantity = pick(drug.quantities);
   const rx = String(Math.floor(between(1_000_000, 9_999_999)));
@@ -94,7 +96,7 @@ while (rows.length < CLAIMS) {
     if (isSunday(day)) day += 1;
     if (day >= DAYS) break;
     const cost = pharmacyPrice.get(drug.ndc)! * quantity;
-    const paid = planPrice.get(`${plan}/${drug.ndc}`)! * quantity * between(0.98, 1.02);
+    const paid = planPrice.get(`${PLANS.indexOf(list)}/${drug.ndc}`)! * quantity * between(0.98, 1.02);
     const date = new Date(FIRST + day * 86_400_000).toISOString().slice(0, 10);
     const [year, month, dayOfMonth] = date.split('-');
     rows.push({

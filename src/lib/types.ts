@@ -22,6 +22,7 @@ export interface Pharmacy {
   fax: string;
   email: string;
   address: string;
+  wholesaler?: string; // named in the letters; missing from pharmacies saved before it was asked for
 }
 
 export interface Claim {
@@ -40,8 +41,16 @@ export interface Claim {
   cost: number; // dollars the pharmacy paid for the drug
 }
 
+/** Why a plan refused, finishing the sentence "The plan said that...". A state may only join refusals that share a reason. */
+export const REASONS = {
+  cheaper: 'the drug was available for less from another wholesaler',
+  invoice: 'our invoices did not show our cost',
+  late: 'the appeal came too late',
+} as const;
+export type Reason = keyof typeof REASONS;
+
 /** `byState` marks a win the state ordered, and holds what the plan had paid before that. */
-export type Answer = { result: 'paid'; amount: number; byState?: number } | { result: 'refused' };
+export type Answer = { result: 'paid'; amount: number; byState?: number; reason?: Reason } | { result: 'refused'; reason?: Reason };
 
 /** One file sent to one plan. It can cover many claims, and each claim gets its own answer. */
 export interface Appeal {

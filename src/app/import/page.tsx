@@ -14,7 +14,7 @@ import { practiceFile } from '@/lib/practice';
 import { SAMPLE_PHARMACY, sampleClaims } from '@/lib/sample';
 import { PLANS, type Pharmacy, type Plan } from '@/lib/types';
 
-const EMPTY: Pharmacy = { name: '', npi: '', ncpdp: '', state: '', phone: '', fax: '', email: '', address: '' };
+const EMPTY: Pharmacy = { name: '', npi: '', ncpdp: '', state: '', phone: '', fax: '', email: '', address: '', wholesaler: '' };
 
 const DETAILS: { key: Exclude<keyof Pharmacy, 'state' | 'name'>; label: string; type?: string }[] = [
   { key: 'npi', label: 'NPI' },
@@ -22,7 +22,8 @@ const DETAILS: { key: Exclude<keyof Pharmacy, 'state' | 'name'>; label: string; 
   { key: 'phone', label: 'Phone', type: 'tel' },
   { key: 'fax', label: 'Fax', type: 'tel' },
   { key: 'email', label: 'Email', type: 'email' },
-  { key: 'address', label: 'Address' },
+  { key: 'address', label: 'Full address' },
+  { key: 'wholesaler', label: 'Drug wholesaler' },
 ];
 
 const INPUT = 'mt-1 h-9 w-full rounded-lg border border-line bg-white px-3';
@@ -212,7 +213,7 @@ export default function ImportPage() {
                   </div>
                   {DETAILS.map(({ key, label, type }) => (
                     <label key={key}>{label} <span className="text-soft">(optional)</span>
-                      <input type={type ?? 'text'} value={pharmacy[key]} onChange={(event) => setPharmacy({ ...pharmacy, [key]: event.target.value })} className={INPUT} />
+                      <input type={type ?? 'text'} value={pharmacy[key] ?? ''} onChange={(event) => setPharmacy({ ...pharmacy, [key]: event.target.value })} className={INPUT} />
                     </label>
                   ))}
                 </div>

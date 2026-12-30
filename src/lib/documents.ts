@@ -5,7 +5,7 @@
 
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import writeExcelFile from 'write-excel-file/universal-single-thread';
-import type { Claim, Day, Pharmacy, Plan } from '@/lib/types';
+import { REASONS, type Answer, type Claim, type Day, type Pharmacy, type Plan } from '@/lib/types';
 import { formatDay, periodText } from '@/lib/dates';
 import { count, money, round, total } from '@/lib/money';
 import { PLAN_RULES } from '@/lib/plans';
@@ -34,7 +34,7 @@ const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 const PAGE = { width: 612, height: 792 };
 const MARGIN = 60;
 const LINE = 16;
-const SIGN_OFF = LINE * 9;
+const SIGN_OFF = LINE * 8;
 const CERTIFY = LINE * 4;
 const BLACK = rgb(0.05, 0.08, 0.07);
 const GRAY = rgb(0.38, 0.42, 0.4);
@@ -53,9 +53,9 @@ function fileName(plan: Plan, kind: string, day: Day, extension: string): string
 
 // --- Letters ---
 
-/** The built-in PDF fonts only cover basic Latin, so accents are dropped and anything else becomes a question mark. */
+/** The built-in PDF fonts only cover basic Latin, so accents are dropped and anything else but § becomes a question mark. */
 function printable(text: string): string {
-  return text.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^\x20-\x7E]/g, '?');
+  return text.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^\x20-\x7E§]/g, '?');
 }
 
 function fit(text: string, font: PDFFont, size: number, width: number): string {
@@ -75,10 +75,10 @@ interface Column {
 
 const COLUMNS: Column[] = [
   { label: 'Rx no.', left: 0, width: 45, value: (c) => c.rx },
-  { label: 'NDC', left: 48, width: 58, value: (c) => c.ndc },
-  { label: 'Drug', left: 110, width: 122, value: (c) => c.drug },
-  { label: 'Qty', right: 256, width: 24, value: (c) => String(c.quantity) },
-  { label: 'Filled', left: 270, width: 48, value: (c) => formatDay(c.filled, 'MM/dd/yyyy') },
+  { label: 'NDC', left: 48, width: 50, value: (c) => c.ndc },
+  { label: 'Drug', left: 103, width: 138, value: (c) => c.drug },
+  { label: 'Qty', right: 264, width: 24, value: (c) => String(c.quantity) },
+  { label: 'Filled', left: 273, width: 48, value: (c) => formatDay(c.filled, 'MM/dd/yyyy') },
   { label: 'Paid', right: 374, width: 50, value: (c) => money(c.paid) },
   { label: 'Our cost', right: 433, width: 50, value: (c) => money(c.cost) },
   { label: 'Short', right: 492, width: 50, value: (c) => money(short(c)) },
@@ -143,8 +143,8 @@ class Letter {
     this.gap(0.6);
   }
 
-  private rule(): void {
-    this.page.drawLine({ start: { x: MARGIN, y: this.y }, end: { x: PAGE.width - MARGIN, y: this.y }, thickness: 0.5, color: LIGHT });
+  private rule(width = PAGE.width - 2 * MARGIN): void {
+    this.page.drawLine({ start: { x: MARGIN, y: this.y }, end: { x: MARGIN + width, y: this.y }, thickness: 0.5, color: LIGHT });
   }
 
   private cell(column: Column, text: string, font: PDFFont, color = BLACK): void {
@@ -205,7 +205,10 @@ class Letter {
 
   signOff(pharmacy: Pharmacy): void {
     this.line('Sincerely,');
-    this.gap(1.5);
+    this.gap(1.2);
+    this.rule(220);
+    this.y -= 12;
+    this.line('Signature, name and title', { size: 8, gray: true });
     this.line(pharmacy.name, { bold: true });
   }
 
@@ -227,6 +230,8 @@ const ADDRESSEE: Record<Plan, string> = {
 };
 
 const CHANNEL = { fax: 'Fax', email: 'Email', portal: 'Portal' };
+
+const sendTo = (plan: Plan) => `${CHANNEL[PLAN_RULES[plan].channel]}: ${PLAN_RULES[plan].sendTo}`;
 
 /** How many of the claims were paid below the national average cost. */
 export function belowAverage(claims: Claim[], prices: Prices | null): number {
@@ -258,7 +263,7 @@ async function appealLetter({ plan, claims, pharmacy, day, prices, sample }: Pac
     if (pharmacy.phone) letter.field('Phone', pharmacy.phone);
     letter.gap();
     letter.field('Date', formatDay(day, 'MM/dd/yyyy'));
-    letter.field('Subject', `MAC price appeal, ${count(claims.length, 'claim')}`);
+    letter.field('Subject', `Price appeal, ${count(claims.length, 'claim')}`);
     letter.field('Total short', money(total(claims.map(short))));
     letter.gap();
     letter.line('Confidential. This fax contains pharmacy claim information meant only for the recipient.', { size: 8, gray: true });
@@ -267,21 +272,22 @@ async function appealLetter({ plan, claims, pharmacy, day, prices, sample }: Pac
 
   letter.letterhead(pharmacy, day);
   letter.line(ADDRESSEE[plan]);
-  letter.line(`${CHANNEL[rule.channel]}: ${rule.sendTo}`);
+  letter.line(sendTo(plan));
   letter.gap();
-  letter.line('Re: Maximum allowable cost (MAC) appeal', { size: 11, bold: true });
+  letter.line(law?.actualCost ? 'Re: Appeal of payment below our actual cost' : 'Re: Maximum allowable cost (MAC) appeal', { size: 11, bold: true });
   const binPcn = [...new Set(claims.map((c) => [c.bin, c.pcn].filter(Boolean).join(' / ')))].filter(Boolean).join(', ');
   if (binPcn) letter.line(`BIN / PCN: ${binPcn}`);
   letter.gap(0.6);
 
   letter.paragraph(
-    `We are appealing what you paid on ${theClaims(claims)} below. You paid less than ${claims.length === 1 ? 'the drug' : 'each drug'} cost us. ` +
-    `The total short is ${money(total(claims.map(short)))}. ${patientNote(claims)}Please review the MAC price for each drug and adjust ${claims.length === 1 ? 'this claim' : 'these claims'}.`,
+    `We are appealing what you paid on ${theClaims(claims)} below, ${money(total(claims.map(short)))} less than the ${claims.length === 1 ? 'drug' : 'drugs'} cost us. ${patientNote(claims)}` +
+    (law?.actualCost ? '' : `Please review the MAC price for each drug and adjust ${claims.length === 1 ? 'this claim' : 'these claims'}.`),
   );
-  const below = belowAverage(claims, prices);
-  if (below > 0 && prices) {
+  if (law?.actualCost) letter.paragraph(`${law.actualCost.rule} ${law.actualCost.ask}`);
+  // Said only when it is true of every claim, and not where the law goes by the pharmacy's own cost.
+  if (prices && !law?.actualCost && belowAverage(claims, prices) === claims.length) {
     letter.paragraph(
-      `${claims.length === 1 ? 'Your' : `On ${below} of the ${claims.length} claims, your`} payment was also below the National Average Drug Acquisition Cost (NADAC) ` +
+      `${claims.length === 1 ? 'Your payment was' : 'Your payments were all'} also below the National Average Drug Acquisition Cost (NADAC) ` +
       `published by the Centers for Medicare & Medicaid Services for the week of ${formatDay(prices.week, 'MMMM d, yyyy')}.`,
     );
   }
@@ -289,7 +295,7 @@ async function appealLetter({ plan, claims, pharmacy, day, prices, sample }: Pac
   letter.gap(0.4);
   letter.table(claims, law?.startsWith ? SIGN_OFF + CERTIFY : SIGN_OFF);
   if (law?.startsWith) letter.paragraph(law.startsWith.certify);
-  letter.paragraph(`Attached: the wholesaler invoice for each drug${law?.startsWith ? ', and a completed appeal form for each claim' : ''}.`);
+  letter.paragraph(`Attached: the ${pharmacy.wholesaler ? `invoice from ${pharmacy.wholesaler}` : 'wholesaler invoice'} for each drug${law?.startsWith ? ', and a completed appeal form for each claim' : ''}.`);
   letter.signOff(pharmacy);
   return letter.save(sample);
 }
@@ -308,7 +314,7 @@ const OPTUM_FIRST_ROW = 13;
 type SheetValue = string | number | Date | null;
 
 export function optumRows(claims: Claim[], pharmacy: Pharmacy, sample: boolean): SheetValue[][] {
-  const note = [sample && 'SAMPLE, NOT FOR SENDING.', pharmacy.state === 'TN' && 'ADD WHOLESALER NAME (required in TN)'].filter(Boolean).join(' ');
+  const note = [sample && 'SAMPLE, NOT FOR SENDING.', pharmacy.wholesaler ? `Wholesaler: ${pharmacy.wholesaler}` : pharmacy.state === 'TN' && 'ADD WHOLESALER NAME (required in TN)'].filter(Boolean).join(' ');
   return claims.map((claim) => [
     claim.bin && claim.bin.padStart(6, '0'), claim.pcn, null, pharmacy.ncpdp, claim.rx.padStart(12, '0'), new Date(`${claim.filled}T00:00:00Z`),
     claim.ndc, null, 'MAC Unit is below cost', note || null,
@@ -369,6 +375,7 @@ export async function lateAnswerFile(packet: Packet, sent: Day, due: Day): Promi
   const letter = await Letter.create(`Late answer from ${plan}`);
   letter.letterhead(pharmacy, day);
   letter.line(ADDRESSEE[plan]);
+  letter.line(sendTo(plan));
   letter.gap();
   letter.line('Re: No answer to our appeal within the time the law allows', { size: 11, bold: true });
   letter.gap(0.6);
@@ -386,29 +393,48 @@ export async function lateAnswerFile(packet: Packet, sent: Day, due: Day): Promi
 /** What each state asks for with a request to review a refusal. Tennessee's list is in its rule; the others keep to what any review needs. */
 export function reviewChecklist(state: string): string[] {
   return state === 'TN'
-    ? ['The state\'s own form', 'The plan\'s written refusal', 'The invoice for each drug', 'A list of any discounts or rebates on those purchases', 'A signed statement that everything you send is true']
+    ? ['The state\'s own form', 'The plan\'s written refusal', 'The invoice for each drug', 'A list of any discounts or rebates on those purchases, with proof of each']
     : ['The state\'s own complaint form', 'The plan\'s written refusal', 'The invoice for each drug'];
 }
 
-export async function reviewFile(packet: Packet, answered: Day): Promise<DocumentFile> {
-  const { plan, claims, pharmacy, day, prices, sample } = packet;
-  const review = STATE_LAWS[pharmacy.state]?.review;
-  if (!review) throw new Error(`No state review was found for ${pharmacy.state}`);
+/**
+ * One request for each drug and reason. Tennessee only takes claims together when their refusals raise the same
+ * question (Rule 0780-01-95-.06(13)), and whether a drug was sold for less elsewhere is a new question for each drug.
+ */
+export function reviewRequests<T extends Claim>(claims: T[], answers: Record<string, Answer>): T[][] {
+  const groups = new Map<string, T[]>();
+  for (const claim of claims) {
+    const key = [claim.ndc, answers[claim.id]?.result, answers[claim.id]?.reason].join('/');
+    groups.set(key, [...(groups.get(key) ?? []), claim]);
+  }
+  return [...groups.values()];
+}
+
+/** The requests to the state, each starting on its own page. */
+export async function reviewFile(packet: Packet, answered: Day, answers: Record<string, Answer>): Promise<DocumentFile> {
+  const { plan, pharmacy, day, sample } = packet;
+  const law = STATE_LAWS[pharmacy.state];
+  if (!law?.review) throw new Error(`No state review was found for ${pharmacy.state}`);
+  const { review, actualCost } = law;
   const letter = await Letter.create(`State review of ${plan} refusals`);
-  letter.letterhead(pharmacy, day);
-  letter.line(`To ${review.who}`);
-  letter.gap();
-  letter.line(`Re: Request to review price appeals refused by ${plan}`, { size: 11, bold: true });
-  letter.gap(0.6);
-  letter.paragraph(`Grounds: ${plan} paid less than our actual cost on ${theClaims(claims)} below. Its answer to our appeal on ${formatDay(answered, 'MMMM d, yyyy')} did not bring the payment up to that cost.`);
-  const below = belowAverage(claims, prices);
-  letter.paragraph(
-    `Basis: our invoices show what each drug cost us.${below > 0 && prices
-      ? ` ${claims.length === 1 ? 'The' : `On ${below} of the ${claims.length} claims, the`} payment was also below the national average cost (NADAC, week of ${formatDay(prices.week, 'MMMM d, yyyy')}).` : ''}`,
-  );
-  letter.paragraph(`Relief requested: that ${plan} pay the difference, ${money(total(claims.map(short)))}. This request is made under ${review.citation}.`);
-  letter.table(claims);
-  letter.paragraph(`To attach: ${reviewChecklist(pharmacy.state).join('; ').toLowerCase()}.`);
-  letter.signOff(pharmacy);
+  reviewRequests(packet.claims, answers).forEach((claims, i) => {
+    const answer = answers[claims[0]!.id];
+    if (i > 0) letter.newPage();
+    letter.letterhead(pharmacy, day);
+    letter.line(`To ${review.who}`);
+    letter.gap();
+    letter.line(`Re: Request to review ${claims.length === 1 ? 'a price appeal' : 'price appeals'} refused by ${plan}`, { size: 11, bold: true });
+    letter.gap(0.6);
+    letter.paragraph(
+      `Grounds: ${plan} paid less than our actual cost on ${theClaims(claims)} below. We appealed, and on ${formatDay(answered, 'MMMM d, yyyy')} ` +
+      (answer?.result === 'paid' ? `it raised the payment, but not to our cost.` : `it refused to pay more${answer?.reason ? `. It said that ${REASONS[answer.reason]}` : ''}.`),
+    );
+    letter.paragraph(`Basis: our invoices show what ${claims.length === 1 ? 'the' : 'each'} drug cost us.${actualCost ? ` ${actualCost.rule}` : ''}`);
+    letter.paragraph(`Relief requested: that ${plan} pay the difference, ${money(total(claims.map(short)))}. This request is made under ${review.citation}.`);
+    letter.table(claims);
+    letter.paragraph('We certify that all information in this request is true and accurate to the best of our knowledge.');
+    letter.paragraph(`Attached: ${reviewChecklist(pharmacy.state).join('; ').toLowerCase()}.`);
+    letter.signOff(pharmacy);
+  });
   return { bytes: await letter.save(sample), name: fileName(plan, 'state-review', day, 'pdf'), type: PDF };
 }

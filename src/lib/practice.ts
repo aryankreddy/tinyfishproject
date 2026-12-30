@@ -15,9 +15,11 @@ const dashed = (ndc: string) => `${ndc.slice(0, 5)}-${ndc.slice(5, 9)}-${ndc.sli
 
 export function practiceFile(claims: Claim[], today: Day): string {
   const shift = daysBetween(SAMPLE_DAY, today);
+  // Some Express Scripts claims become Humana Part D, so the file has Medicare claims in it.
+  const planName = (claim: Claim) => (claim.plan === 'Express Scripts' && Number(claim.rx) % 2 ? PLAN_NAMES.Humana : PLAN_NAMES[claim.plan]);
   const row = (claim: Claim, change: Partial<Record<'paid' | 'cost' | 'filled', string>> = {}) => [
     change.filled ?? formatDay(addDay(claim.filled, shift), 'M/d/yy'), claim.rx, claim.drug.toUpperCase(), dashed(claim.ndc), String(claim.quantity),
-    PLAN_NAMES[claim.plan], change.paid ?? `$${claim.paid.toFixed(2)}`, change.cost ?? `$${claim.cost.toFixed(2)}`,
+    planName(claim), change.paid ?? `$${claim.paid.toFixed(2)}`, change.cost ?? `$${claim.cost.toFixed(2)}`,
   ];
 
   const recent = claims.slice(-160);

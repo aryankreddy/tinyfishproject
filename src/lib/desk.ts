@@ -190,14 +190,17 @@ export function recordAnswers(appeal: Appeal, answers: Record<string, Answer>, o
 export function decideReview(appeal: Appeal, desk: DeskClaim[], overturned: boolean, on: Day): Appeal {
   const paid = desk
     .filter((claim) => claim.appealId === appeal.id && claim.status === 'review')
-    .map((claim): [string, Answer] => [claim.id, { result: 'paid', amount: claim.short, byState: claim.won }]);
+    .map((claim): [string, Answer] => {
+      const reason = appeal.answers[claim.id]?.reason;
+      return [claim.id, { result: 'paid', amount: claim.short, byState: claim.won, ...(reason && { reason }) }];
+    });
   return { ...appeal, reviewAnswered: on, answers: { ...appeal.answers, ...(overturned && Object.fromEntries(paid)) } };
 }
 
 export function undoReview(appeal: Appeal): Appeal {
   const before = ([id, answer]: [string, Answer]): [string, Answer] => {
     if (answer.result === 'refused' || answer.byState === undefined) return [id, answer];
-    return [id, answer.byState > 0 ? { result: 'paid', amount: answer.byState } : { result: 'refused' }];
+    return [id, answer.byState > 0 ? { result: 'paid', amount: answer.byState } : { result: 'refused', ...(answer.reason && { reason: answer.reason }) }];
   };
   return { ...appeal, reviewAnswered: null, answers: Object.fromEntries(Object.entries(appeal.answers).map(before)) };
 }

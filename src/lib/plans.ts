@@ -37,13 +37,13 @@ export const PLAN_RULES: Record<Plan, PlanRule> = {
     }],
   },
   'Express Scripts': {
-    channel: 'email',
-    sendTo: 'MACDepartment@express-scripts.com',
-    alsoTakes: ['https://prc.express-scripts.com'],
+    channel: 'portal',
+    sendTo: 'https://prc.express-scripts.com',
+    alsoTakes: ['MACDepartment@express-scripts.com'],
     window: null,
     windowNote: 'No published deadline was found.',
-    steps: 'Email the letter with the wholesaler invoices attached.',
-    unverified: ['The contacts come from Mississippi documents. Whether email is enough elsewhere is not confirmed.'],
+    steps: 'Sign in to the portal and send the letter with the wholesaler invoices.',
+    unverified: ['The contacts come from Mississippi documents. Whether they are the same in other states is not confirmed.'],
     sources: [
       {
         label: 'Mississippi Board of Pharmacy, PBM appeal contacts, March 2026',
