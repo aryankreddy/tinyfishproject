@@ -38,7 +38,8 @@ export default function AppealDetail({ view }: { view: AppealView }) {
   const drop = () => { discard(appeal.id); router.push('/appeals'); };
 
   return (
-    <article>
+    <article className="grid grid-cols-[minmax(0,1fr)] items-start gap-8 xl:grid-cols-[320px_minmax(0,1fr)]">
+      <div className={stage === 'draft' ? 'xl:sticky xl:top-8' : ''}>
       <p className="text-soft">{view.name}, {money(view.short)} on {count(claims.length, 'claim')}</p>
       <div className="mt-1">
         {view.expired ? (
@@ -70,7 +71,7 @@ export default function AppealDetail({ view }: { view: AppealView }) {
             <div className="mt-5 flex flex-wrap items-end gap-3">
               <DownloadButton view={view} claims={claims} kind="appeal" />
               <DatedButton label="Mark as sent" min={firstFill} max={day} start={day} allowed={(on) => sendable(appeal, desk, on).length > 0} refusal="None of these claims could be sent that day." onPress={(on) => { stay(); markSent(appeal.id, on); }} />
-              <button type="button" onClick={drop} className="link h-11 px-1 text-soft">Delete</button>
+              <button type="button" onClick={drop} className="link h-9 text-soft">Delete</button>
             </div>
           </Step>
         ) : stage === 'answered' ? (
@@ -95,7 +96,7 @@ export default function AppealDetail({ view }: { view: AppealView }) {
               ) : canReview && law?.review ? (
                 <div className="mt-3">
                   <p>
-                    You can ask {law.review.who} to <a href={law.review.url} target="_blank" rel="noreferrer" className="link">review {owed.length === 1 ? 'it' : 'them'}</a> until <strong className="font-semibold">{formatDay(view.reviewBy!)}</strong>.
+                    You can ask {law.review.who} to <a href={law.review.url} target="_blank" rel="noreferrer" className="link">review {owed.length === 1 ? 'it' : 'them'}</a> until <strong className="font-medium">{formatDay(view.reviewBy!)}</strong>.
                     {record && <> In {record.year}, it <a href={record.url} target="_blank" rel="noreferrer" className="link">sided with the pharmacy</a> on {record.overturned} of the {record.reviewed} {appeal.plan} refusals it reviewed.</>}
                   </p>
                   <p className="mt-3">Send it with:</p>
@@ -137,22 +138,21 @@ export default function AppealDetail({ view }: { view: AppealView }) {
         )}
       </div>
 
-      {!view.expired && (
-        <section className="mt-10" aria-label={{ appeal: appeal.plan === 'OptumRx' ? 'Spreadsheet rows' : 'Letter', late: 'Late-answer letter', review: 'Summary for the state' }[kind]}>
-          <Preview view={view} claims={kind === 'review' ? forReview : kind === 'late' ? claims : inLetter} kind={kind} />
-        </section>
-      )}
-
       {stage === 'answered' && (
-        <section className="mt-8" aria-label="Claims">
-          <ul className="divide-y divide-line border-y border-line">
-            {claims.map((claim) => (
-              <li key={claim.id} className="flex items-center justify-between gap-4 py-2.5">
-                <span className="min-w-0"><span className="block truncate">{claim.drug}</span><span className="text-sm text-soft">Rx {claim.rx}, {money(claim.short)} short</span></span>
-                <ClaimStatus claim={claim} />
-              </li>
-            ))}
-          </ul>
+        <ul className="mt-8 divide-y divide-line border-y border-line" aria-label="Claims">
+          {claims.map((claim) => (
+            <li key={claim.id} className="flex items-center justify-between gap-4 py-2.5">
+              <span className="min-w-0"><span className="block truncate">{claim.drug}</span><span className="text-sm text-soft">Rx {claim.rx}, {money(claim.short)} short</span></span>
+              <ClaimStatus claim={claim} />
+            </li>
+          ))}
+        </ul>
+      )}
+      </div>
+
+      {!view.expired && (
+        <section className="rounded-xl bg-hover p-3 sm:p-6" aria-label={{ appeal: appeal.plan === 'OptumRx' ? 'Spreadsheet rows' : 'Letter', late: 'Late-answer letter', review: 'Summary for the state' }[kind]}>
+          <Preview view={view} claims={kind === 'review' ? forReview : kind === 'late' ? claims : inLetter} kind={kind} />
         </section>
       )}
     </article>
@@ -178,7 +178,7 @@ interface Dated {
 function DateField({ label, value, min, max, onChange }: Omit<Dated, 'start'> & { label: string; value: Day; onChange: (day: Day) => void }) {
   return (
     <label className="text-sm text-soft">{label}
-      <input type="date" required value={value} min={min} max={max} onChange={(event) => onChange(event.target.value)} className="mt-1 block h-11 rounded-md border border-line bg-white px-3 text-base text-ink" />
+      <input type="date" required value={value} min={min} max={max} onChange={(event) => onChange(event.target.value)} className="mt-1 block h-9 rounded-lg border border-line bg-white px-3 text-base text-ink" />
     </label>
   );
 }
@@ -199,7 +199,7 @@ function DatedButton({ label, min, max, start, allowed = () => true, refusal, on
 }
 
 function Step({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="leading-relaxed"><h2 className="mb-3 text-3xl leading-tight font-semibold tracking-tight">{title}</h2>{children}</section>;
+  return <section className="leading-relaxed"><h2 className="mb-3 text-2xl leading-tight font-medium tracking-tight">{title}</h2>{children}</section>;
 }
 
 /** Plans refuse appeals that arrive without the purchase invoice, so the list says exactly which ones to find. */
@@ -257,7 +257,7 @@ function Preview({ view, claims, kind }: { view: AppealView; claims: DeskClaim[]
 
   if (isSheet) return <SheetPreview claims={claims} pharmacy={{ ...pharmacy, state: view.state }} sample={madeUp} />;
   if (failed) return <p role="alert">The letter could not be made.</p>;
-  return file ? <PdfPreview file={file} /> : <div className="min-h-96 border border-line" aria-busy="true" />;
+  return file ? <PdfPreview file={file} /> : <div className="aspect-[8.5/11] bg-white" aria-busy="true" />;
 }
 
 type Result = 'paid' | 'refused' | 'waiting';
@@ -303,10 +303,10 @@ function AnswerForm({ title, claims, saved, min, max, start, onSave }: AnswerFor
       <ul className="mt-1 divide-y divide-line">
         {claims.map((claim) => (
           <li key={claim.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
-            <span className="min-w-40 flex-1 leading-tight"><span>{claim.drug}</span><span className="block text-sm text-soft">Rx {claim.rx}, {money(claim.short)} short</span></span>
+            <span className="w-full leading-tight"><span>{claim.drug}</span><span className="block text-sm text-soft">Rx {claim.rx}, {money(claim.short)} short</span></span>
             <Picker label={`Answer for ${claim.drug}, Rx ${claim.rx}`} value={resultOf(claim)} groups={RESULTS} onChange={(result) => setResults({ ...results, [claim.id]: result as Result })} className="w-36" />
             <label className={`flex items-center gap-1 ${resultOf(claim) === 'paid' ? '' : 'invisible'}`}>
-              $<input type="number" min="0.01" max={claim.short} step="0.01" inputMode="decimal" value={amounts[claim.id] ?? claim.short.toFixed(2)} onChange={(event) => setAmounts({ ...amounts, [claim.id]: event.target.value })} aria-label={`Extra paid for ${claim.drug}, Rx ${claim.rx}`} className="h-10 w-24 rounded-md border border-line px-2 text-right" />
+              $<input type="number" min="0.01" max={claim.short} step="0.01" inputMode="decimal" value={amounts[claim.id] ?? claim.short.toFixed(2)} onChange={(event) => setAmounts({ ...amounts, [claim.id]: event.target.value })} aria-label={`Extra paid for ${claim.drug}, Rx ${claim.rx}`} className="h-9 w-24 rounded-lg border border-line px-2 text-right" />
             </label>
           </li>
         ))}

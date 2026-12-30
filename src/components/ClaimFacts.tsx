@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { useStore } from '@/components/store';
 import { appealWindow, type DeskClaim } from '@/lib/desk';
 import { formatDay, periodText } from '@/lib/dates';
@@ -16,16 +17,22 @@ export default function ClaimFacts({ claim }: { claim: DeskClaim }) {
   const source = from === 'state' && law ? law.url : rule.sources[0]!.url;
 
   return (
-    <div className="space-y-1 text-soft">
-      <p>Rx {claim.rx}, quantity {claim.quantity.toLocaleString('en-US')}, filled {formatDay(claim.filled, 'MMM d')}</p>
-      {claim.average !== null && <p>The average US pharmacy pays {money(claim.average)}.{claim.evidence === 'weak' && ' You paid more, so check the invoice first.'}</p>}
-      <p>
+    <dl className="grid gap-x-10 gap-y-3 pr-4 sm:grid-cols-[auto_auto_1fr]">
+      <Fact name="Filled">{formatDay(claim.filled, 'MMM d')}, quantity {claim.quantity.toLocaleString('en-US')}, Rx {claim.rx}</Fact>
+      {claim.average !== null && (
+        <Fact name="US average cost">{money(claim.average)}{claim.evidence === 'weak' && <><br />You paid more, so check the invoice.</>}</Fact>
+      )}
+      <Fact name="Deadline">
         {claim.medicare && 'State law may not cover Medicare plans. '}
         {!period ? `${claim.medicare ? `${claim.plan} publishes no deadline.` : law ? `${law.name} law gives no usable deadline.` : `${stateName(pharmacy.state)} law has not been checked.`} Look in your contract.`
           : from === 'state' && law ? `${law.name} gives ${law.minimum ? 'at least ' : ''}${periodText(period)} from the fill.`
           : `${claim.plan} gives ${periodText(period)} from the fill.`}{' '}
-        <a href={source} target="_blank" rel="noreferrer" className="link">Source</a>
-      </p>
-    </div>
+        <a href={source} target="_blank" rel="noreferrer" className="link">{from === 'state' && law ? 'Read the law' : 'Source'}</a>
+      </Fact>
+    </dl>
   );
+}
+
+function Fact({ name, children }: { name: string; children: ReactNode }) {
+  return <div><dt className="text-sm text-soft">{name}</dt><dd>{children}</dd></div>;
 }

@@ -24,12 +24,13 @@ export function PdfPreview({ file }: { file: DocumentFile }) {
         const canvas = document.createElement('canvas');
         canvas.width = viewport.width;
         canvas.height = viewport.height;
-        canvas.className = 'block w-full border border-line bg-white';
+        canvas.className = 'block w-full bg-white shadow-[0_1px_3px_rgb(17_17_19/0.12)]';
         canvas.setAttribute('role', 'img');
         canvas.setAttribute('aria-label', `Page ${number} of ${pdf.numPages}`);
         await page.render({ canvas, viewport }).promise;
         drawn.push(canvas);
       }
+      if (file.cover) drawn.push(drawn.shift()!); // the letter is what people want to read, so the fax cover goes last
       if (current) holder?.replaceChildren(...drawn);
     }
     draw().catch(() => { if (current) setFailed(true); });
@@ -39,7 +40,7 @@ export function PdfPreview({ file }: { file: DocumentFile }) {
   return (
     <>
       {failed && <p role="alert">The preview could not be drawn. The download still works.</p>}
-      <div ref={pages} className="min-h-96 space-y-4" />
+      <div ref={pages} className="min-h-96 space-y-3 sm:space-y-6" />
     </>
   );
 }
@@ -49,10 +50,10 @@ const SHOWN = [4, 5, 6, 14, 10, 13, 8, 9]; // the filled columns, in reading ord
 /** The rows that go into OptumRx's spreadsheet. */
 export function SheetPreview({ claims, pharmacy, sample }: { claims: Claim[]; pharmacy: Pharmacy; sample: boolean }) {
   return (
-    <div className="overflow-x-auto border border-line" tabIndex={0} role="region" aria-label="Spreadsheet rows">
+    <div className="overflow-x-auto bg-white shadow-[0_1px_3px_rgb(17_17_19/0.12)]" tabIndex={0} role="region" aria-label="Spreadsheet rows">
       <table className="w-full text-left text-sm whitespace-nowrap">
         <thead className="bg-hover">
-          <tr>{SHOWN.map((i) => <th key={i} scope="col" className="min-w-28 px-3 py-2 align-bottom font-semibold whitespace-normal">{OPTUM_COLUMNS[i]}</th>)}</tr>
+          <tr>{SHOWN.map((i) => <th key={i} scope="col" className="min-w-36 px-3 py-2 align-bottom font-medium whitespace-normal">{OPTUM_COLUMNS[i]}</th>)}</tr>
         </thead>
         <tbody className="divide-y divide-line">
           {optumRows(claims, pharmacy, sample).map((row, r) => (

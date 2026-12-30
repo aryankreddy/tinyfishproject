@@ -1,16 +1,18 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Archivo Variable", system-ui, sans-serif;
+  --font-sans: "Geist Variable", system-ui, sans-serif;
 
-  --color-ink: #171717;
-  --color-soft: #666666;
-  --color-line: #e5e5e3;
-  --color-hover: #f6f6f5;
-  --color-past: #d6d6d3;
+  --color-ink: #111113;
+  --color-soft: #6e6e76;
+  --color-line: #ececef;
+  --color-hover: #f7f7f8;
+  --color-past: #dcdce1;
 
-  /* The only color: something is about to be lost, or went wrong */
-  --color-urgent: #c2410c;
+  /* Money that can still be won back, and the one main action on a screen */
+  --color-blue: #1a66ff;
+  /* About to be lost, or went wrong */
+  --color-urgent: #d92d20;
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
@@ -18,38 +20,81 @@
 html {
   background: #fff;
   color: var(--color-ink);
+  font-size: 15px;
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
 
 p, li, dd { text-wrap: pretty; }
 h1, h2, h3 { text-wrap: balance; }
-a.link, button.link { text-decoration: underline; text-decoration-color: #b5b5b2; text-underline-offset: 3px; }
+a.link, button.link { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
 a.link:hover, button.link:hover { text-decoration-color: currentColor; }
-input[type="checkbox"] { accent-color: var(--color-ink); }
 
 :focus-visible {
   outline: 2px solid var(--color-ink);
   outline-offset: 2px;
 }
 
+input[type="search"]::-webkit-search-cancel-button { display: none; }
+
+input[type="checkbox"] {
+  appearance: none;
+  display: block;
+  width: 1rem;
+  height: 1rem;
+  border: 1px solid #c9c9d0;
+  border-radius: 4px;
+  background: #fff center / 0.75rem no-repeat;
+  &:checked { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23111113' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 6.5 4.8 9.2 10 3.2'/%3E%3C/svg%3E"); }
+  &:indeterminate { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' stroke='%23111113' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M2.5 6h7'/%3E%3C/svg%3E"); }
+}
+
+summary {
+  display: flex;
+  width: fit-content;
+  cursor: pointer;
+  align-items: center;
+  gap: 0.5rem;
+  list-style: none;
+  &::-webkit-details-marker { display: none; }
+  &::before {
+    content: "";
+    width: 0.4rem;
+    height: 0.4rem;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(-45deg);
+    transition: transform 150ms var(--ease-out);
+  }
+  [open] > &::before { transform: rotate(45deg); }
+}
+
+@utility page {
+  width: 100%;
+  max-width: 84rem;
+  margin-inline: auto;
+  padding-inline: 1rem;
+  @media (width >= 40rem) { padding-inline: 2rem; }
+}
+
 /* Buttons press in a little, so a click is felt */
 @utility btn {
-  height: 2.75rem;
-  padding-inline: 1.125rem;
+  height: 2.25rem;
+  padding-inline: 0.875rem;
   border: 1px solid var(--color-line);
-  border-radius: 6px;
+  border-radius: 8px;
+  font-weight: 500;
+  white-space: nowrap;
   transition: transform 140ms var(--ease-out), border-color 140ms ease, background-color 140ms ease;
-  &:hover { border-color: var(--color-ink); }
+  &:hover { border-color: var(--color-past); background: var(--color-hover); }
   &:active:not(:disabled) { transform: scale(0.97); }
-  &:disabled { opacity: 0.4; border-color: var(--color-line); }
+  &:disabled { opacity: 0.4; }
 }
 @utility btn-main {
-  background: var(--color-ink);
-  border-color: var(--color-ink);
+  background: var(--color-blue);
+  border-color: var(--color-blue);
   color: #fff;
-  font-weight: 600;
-  &:hover { background: #000; }
+  &:hover { background: #0a55eb; border-color: #0a55eb; }
 }
 
 /* Claims slide to their new deadline when the state changes */
@@ -62,7 +107,11 @@ input[type="checkbox"] { accent-color: var(--color-ink); }
   transition: transform 700ms var(--ease-out), height 700ms var(--ease-out), background-color 300ms ease;
 }
 
+.dialog, .dialog-shade { transition: opacity 180ms ease, scale 180ms var(--ease-out); }
+.dialog[data-starting-style], .dialog[data-ending-style] { opacity: 0; scale: 0.97; }
+.dialog-shade[data-starting-style], .dialog-shade[data-ending-style] { opacity: 0; }
+
 @media (prefers-reduced-motion: reduce) {
-  .claim-bar, .btn { transition: none; }
+  .claim-bar, .btn, .dialog, summary::before { transition: none; }
   .btn:active:not(:disabled) { transform: none; }
 }

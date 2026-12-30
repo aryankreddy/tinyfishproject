@@ -6,6 +6,6 @@ const GROUPS = [
   { title: 'State law not checked', options: Object.entries(OTHER_STATES).map(([value, label]) => ({ value, label })) },
 ];
 
-export default function StateSelect(props: { id?: string; label?: string; value: string; onChange: (state: string) => void; className?: string }) {
+export default function StateSelect(props: { id?: string; label?: string; value: string; onChange: (state: string) => void; className?: string; inline?: boolean }) {
   return <Picker {...props} groups={GROUPS} placeholder="Choose a state" />;
 }

@@ -1,12 +1,28 @@
 # RxRecoup
 
-When a patient fills a prescription, their drug plan pays the pharmacy back. Sometimes it pays less than the drug cost. The pharmacy can object, but each state and each plan has its own deadline, and some are as short as 7 business days.
+RxRecoup helps independent pharmacies win back money that drug plans underpaid them.
 
-RxRecoup reads a pharmacy's claims, shows what can still be won back and what is lost after today, writes the appeal for each plan, and keeps track of the answers.
+When a patient fills a prescription, their drug plan pays the pharmacy back. Sometimes it pays less than the drug cost. The pharmacy can object, but only for a short time. In Tennessee it has 7 business days. In Kentucky it has 60 days.
 
-It is a portfolio project. No pharmacy has used it, and it does not send anything.
+RxRecoup finds the underpaid prescriptions, shows the last day to object to each one, and writes the appeal for each plan.
 
-![Money that can still be won back, drawn by deadline](docs/screenshots/claims-laptop.jpg)
+![Moving a sample pharmacy from Kentucky to Tennessee, then dragging the date to see what runs out](docs/demo.gif)
+
+It is a working prototype on made-up claims. No pharmacy has used it, and it does not send anything.
+
+## Why it matters
+
+Appeals can work, but a refusal is often where they stop. Tennessee audits the companies that run drug plans, and its reports count what happened to price appeals:
+
+| Plan | Year | Appeals the plan refused | Refusals the state overturned, of those it reviewed |
+| --- | --- | --- | --- |
+| [Express Scripts](https://www.tn.gov/content/dam/tn/commerce/documents/insurance/companyexam/ExpressScriptsAdminLLC%20-EXAM04102025.pdf) | 2023 | 7,266 of 8,714 (83%) | 209 of 245 (85%) |
+| [OptumRx](https://www.tn.gov/content/dam/tn/commerce/documents/insurance/pbm/pbm-audit-actions/OptumAuditReport_20260220.pdf) | 2024 | 8,793 of 17,405 (51%) | 56 of 154 (36%) |
+| [CVS Caremark](https://www.tn.gov/content/dam/tn/commerce/documents/insurance/pbm/pbm-audit-actions/CaremarkReportAuditPackage_20260212.pdf) | 2024 | 1,710 of 11,402 (15%) | 54 of 259 (21%) |
+
+Few refusals got that far. The state reviewed 3% of Express Scripts' refusals, 2% of OptumRx's and 15% of CVS Caremark's. Each win is small, with a median between $12.64 and $21.36 in the same reports, so an appeal has to be quick to be worth writing.
+
+The deadline matters as much as the price. On the first day of the sample, the same pharmacy could still win back $2,224 under Kentucky law and $578 under Tennessee law.
 
 ## Run it
 
@@ -16,54 +32,71 @@ You need Node 22.13 or newer.
 npm ci && npm run dev
 ```
 
-Open http://localhost:3000. It starts on sample claims, with no account or key needed.
-
-To check the code:
-
-```bash
-npm run lint
-npm run typecheck
-npm test
-npm run build
-```
+Open http://localhost:3000. It starts on the sample pharmacy, with no account or key.
 
 ## What it does
 
-- **Claims.** Each underpaid claim stands on the chart at its last day to appeal. Change the state or move the day, and the bars move with the law. Tick claims and it writes one appeal for each plan. Open a claim to see the average cost and the law behind its deadline.
-- **Appeals.** Shows the real letter or spreadsheet before you download it, where to send it, and what to attach. It then tracks the day an answer is due and what was paid, refused or paid only in part. Where a state reviews refusals, it writes the summary for the state. In Tennessee, where a late answer counts as a win for the pharmacy, it writes that letter too.
-- **Deadlines by state.** Lists every deadline with a link to its source, and says what could not be confirmed.
-- **Add claims.** Reads a CSV or Excel export. It guesses the columns, asks about what it cannot place, and gives a reason for every row it skips. A later file adds to the first one, updates claims that changed, and takes out cancelled ones. Claims in an appeal that was already sent stay as they were. There is a messy practice file to try.
+**Claims.** The chart puts each underpaid claim on its last day to appeal. Blue can still be won back, red closes today, and grey is too late. Pick another state, or drag today along the chart, and the money moves with the law. Tick claims and it writes one appeal for each plan.
+
+**Appeals.** Shows the real letter beside the steps for sending it: where it goes, which invoices to attach, and the day an answer is due. When the plan answers, you record what it paid. If it refuses, RxRecoup writes the request for the state to review it. In Tennessee a late answer counts as a win, and it writes that letter too.
+
+**Deadlines.** Lists every deadline it uses with a link to the source, and says what could not be confirmed.
+
+**Add claims.** Reads a CSV or Excel export. It guesses the columns, asks about what it cannot place, and gives a reason for every row it skips. There is a messy practice file to try.
 
 ![An appeal, with the letter the plan would get](docs/screenshots/appeal-laptop.jpg)
 
 ## How it works
 
-Everything runs in the browser. Claims are not uploaded, and are saved in that browser only.
+It is a Next.js app that runs in the browser. Claims are not uploaded, and are saved in that browser only.
 
-| File | Job |
-| --- | --- |
-| `src/lib/import.ts` | Turns an export into claims |
-| `src/lib/desk.ts` | Works out where each claim and appeal stands on a given day |
-| `src/lib/state-laws.ts`, `src/lib/plans.ts` | The rules and their sources |
-| `src/lib/documents.ts` | Writes the letters and the OptumRx spreadsheet |
-| `src/lib/prices.ts` | Compares a payment with the national average cost |
+```
+src/app/          one folder per screen
+src/components/   the chart, the appeal, and the shared controls
+src/lib/
+  import.ts       turns an export into claims
+  desk.ts         works out where each claim and appeal stands on a given day
+  state-laws.ts   18 states: deadlines, reviews and sources
+  plans.ts        five plans: where appeals go, their own deadlines and sources
+  documents.ts    writes the letters and the OptumRx spreadsheet
+  prices.ts       compares a payment with the national average cost
+scripts/          makes the sample claims, downloads new average costs
+tests/            deadlines, imports, letters
+```
 
-State law sets the deadline. If it has none, or the state was not checked, the plan's own deadline is used. If neither gives one, the app says so and shows no date. Mississippi shows none either, because some plans publish a longer deadline than its law allows.
+State law sets the deadline. If it has none, or the state was not checked, the plan's own deadline is used. If neither gives one, the app says so and shows no date.
+
+To check the code:
+
+```bash
+npm run lint && npm run typecheck && npm test && npm run build
+```
 
 ## What is real and what is made up
 
-**Real:** the state laws, the plans' rules, the Tennessee audit results, and the average drug costs. The laws and rules were read on December 29, 2026. The costs come from [NADAC](https://data.medicaid.gov/nadac), a weekly federal survey of what pharmacies pay. `npm run prices` downloads the latest week.
+**Real:** the state laws, the plans' rules, the Tennessee audit results, and the average drug costs. The laws and rules were read on December 29, 2026. The costs come from [NADAC](https://www.medicaid.gov/medicaid/nadac), a weekly federal survey of what pharmacies pay. `npm run prices` downloads the latest week of 2026.
 
-**Made up:** Main Street Pharmacy, its 500 claims, and its past appeals with their answers. How often each plan underpays in the sample was chosen for the demo and says nothing about the real plans. `scripts/make-sample.ts` makes the claims, starting from real average costs. The sample opens on February 26, 2026, so it looks the same whenever you run it.
+**Made up:** Main Street Pharmacy, its 500 claims, and its past appeals with their answers. How often each plan underpays in the sample was chosen for the demo and says nothing about the real plans. The sample opens on February 26, 2026, so it looks the same whenever you run it.
 
 ## Limits
 
+**The law**
+
 - 18 states were checked. California and Georgia were read on unofficial copies. This is not legal advice.
 - State law may not apply to federal or self-funded plans. The app spots Medicare plans by name or processor code and uses the plan's own deadline for them. It cannot spot the others.
+- Deadlines count from the fill date and do not skip holidays, so they can show a little early. A contract may give longer. Some states count from the day the claim was billed, so a claim billed before it was filled closes earlier than shown.
+- Mississippi shows no date, because some plans publish a longer deadline than its law allows.
+
+**The claims**
+
 - A prescription billed to two plans is left out, because the app cannot work out the loss.
 - The amount paid has to include the patient's copay, or have it in a column of its own. Otherwise a claim can look underpaid when it was not.
-- Tennessee also wants an appeal form for each claim. The app links to the form but does not fill it in, because the form asks for patient details that the app does not collect.
-- Deadlines are counted from the fill date and do not skip holidays, so they can show a little early. A contract may give longer. Some states count from the day the claim was billed, so a claim billed before it was filled closes earlier than shown.
-- The letters use the app's own layout, and no plan has reviewed them. OptumRx only accepts its own spreadsheet, so the rows have to be pasted into it. CVS Caremark takes appeals through a form in its portal.
 - There is no sign-in. Anyone using the same browser can see the claims saved in it.
-- Many pharmacies have a group that files appeals for them, and other tools exist, such as Pharmacy Marketplace and Cardinal Health's MAC Advantage.
+
+**The appeals**
+
+- No plan has reviewed the letters.
+- OptumRx only accepts its own spreadsheet, so the rows have to be pasted into it. CVS Caremark takes appeals through a form in its portal.
+- Tennessee also wants an appeal form for each claim. The app links to it but does not fill it in, because the form asks for patient details that the app does not collect.
+
+Other tools do this for working pharmacies, such as Pharmacy Marketplace and Cardinal Health's MAC Advantage. Many pharmacies also have a group that files appeals for them.

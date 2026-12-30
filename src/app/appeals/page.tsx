@@ -53,8 +53,8 @@ function Appeals() {
 
   if (appeals.length === 0) {
     return (
-      <main className="mx-auto max-w-5xl px-4 py-12 sm:px-8">
-        <h1 className="text-3xl font-semibold tracking-tight">No appeals yet</h1>
+      <main className="page py-12">
+        <h1 className="text-3xl font-medium tracking-tight">No appeals yet</h1>
         <p className="mt-2 text-lg text-soft">Choose claims and write their appeals, and they will appear here.</p>
         <Link href="/" className="btn btn-main mt-6 inline-flex items-center">Choose claims</Link>
       </main>
@@ -62,17 +62,17 @@ function Appeals() {
   }
 
   return (
-    <main className="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)] gap-14 px-4 pt-8 pb-16 sm:px-8 sm:pt-12 lg:grid-cols-[250px_minmax(0,1fr)]">
-      <div className={opened ? 'hidden lg:block' : ''}>
-        <h1 className="text-2xl leading-tight font-semibold tracking-tight">{won > 0 ? `${money(won)} won back` : 'Appeals'}</h1>
+    <main className="page grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[256px_minmax(0,1fr)]">
+      <div className={`pt-8 pb-16 sm:pt-10 lg:pr-4 ${opened ? 'hidden lg:block' : ''}`}>
+        <h1 className="text-xl leading-tight font-medium tracking-tight">{won > 0 ? `${money(won)} won back` : 'Appeals'}</h1>
         {sections.map(({ title, list }) => (
-          <section key={title} className="mt-8">
+          <section key={title} className="mt-6">
             <h2 className="pb-1 text-sm text-soft">{title}</h2>
             <ul className="-mx-3">
               {list.map((view) => (
                 <li key={view.appeal.id}>
-                  <Link href={`/appeals?open=${view.appeal.id}`} aria-current={view === shown || undefined} className="block rounded-md px-3 py-2 hover:bg-hover lg:aria-[current=true]:bg-hover">
-                    <span className="flex justify-between gap-3">{view.name}<span className="font-semibold">{money(view.short)}</span></span>
+                  <Link href={`/appeals?open=${view.appeal.id}`} aria-current={view === shown || undefined} className="block rounded-lg px-3 py-2 hover:bg-hover lg:aria-[current=true]:bg-hover">
+                    <span className="flex justify-between gap-3">{view.name}<span className="font-medium">{money(view.short)}</span></span>
                     <span className="text-sm"><StageStatus view={view} day={day} /></span>
                   </Link>
                 </li>
@@ -84,8 +84,8 @@ function Appeals() {
         ))}
       </div>
       {shown && (
-        <div className={opened ? '' : 'hidden lg:block'}>
-          <button type="button" onClick={() => router.push('/appeals')} className="link mb-6 py-1 text-soft lg:hidden">All appeals</button>
+        <div className={`pt-8 pb-16 sm:pt-10 lg:pl-4 ${opened ? '' : 'hidden lg:block'}`}>
+          <button type="button" onClick={() => router.push('/appeals')} className="link mb-5 py-1 text-soft lg:hidden">All appeals</button>
           <AppealDetail key={shown.appeal.id} view={shown} />
         </div>
       )}

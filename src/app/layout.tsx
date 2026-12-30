@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
-import '@fontsource-variable/archivo/wdth.css';
+import '@fontsource-variable/geist/wght.css';
 import './globals.css';
 import { StoreProvider } from '@/components/store';
 

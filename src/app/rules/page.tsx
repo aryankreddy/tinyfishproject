@@ -15,19 +15,19 @@ export default function RulesPage() {
   return (
     <>
       <Header />
-      <main className="mx-auto max-w-5xl px-4 pt-8 pb-16 sm:px-8 sm:pt-12">
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Deadlines by state</h1>
-        <p className="mt-2 max-w-2xl text-lg leading-snug text-soft">
-          State law comes first, then the plan&apos;s own rule. Read on {formatDay(LAWS_CHECKED, 'MMMM d, yyyy')}. Not legal advice, and federal or self-funded plans may be exempt.
+      <main className="page pt-8 pb-16 sm:pt-10">
+        <h1 className="text-3xl font-medium tracking-tight">Deadlines by state</h1>
+        <p className="mt-2 text-lg leading-snug text-soft">
+          Read on {formatDay(LAWS_CHECKED, 'MMMM d, yyyy')}. This is not legal advice, and federal or self-funded plans may be exempt.
         </p>
 
-        <div className="mt-10 hidden border-b border-line pb-2 text-sm text-soft md:grid md:grid-cols-[140px_170px_150px_1fr] md:gap-4">
+        <div className="mt-10 hidden border-b border-line pb-2 text-sm text-soft md:grid md:grid-cols-[150px_200px_170px_1fr] md:gap-4">
           <span>State</span><span>Appeal within</span><span>Plan answers within</span><span>Law</span>
         </div>
         <ul className="divide-y divide-line border-b border-line max-md:mt-6">
           {Object.entries(STATE_LAWS).map(([code, law]) => (
-            <li key={code} className="grid gap-x-4 gap-y-0.5 py-3 md:grid-cols-[140px_170px_150px_1fr]">
-              <h2 className="font-semibold">{law.name}</h2>
+            <li key={code} className="grid gap-x-4 gap-y-0.5 py-3 md:grid-cols-[150px_200px_170px_1fr]">
+              <h2 className="font-medium">{law.name}</h2>
               <p><span className="text-soft md:hidden">Appeal within </span>{law.window ? `${law.minimum ? 'At least ' : ''}${periodText(law.window)}` : 'No fixed time'}</p>
               <p><span className="text-soft md:hidden">Plan answers within </span>{law.answer ? periodText(law.answer) : 'Not set'}</p>
               <div className="text-soft">
@@ -41,13 +41,13 @@ export default function RulesPage() {
           ))}
         </ul>
 
-        <h2 className="mt-14 text-xl font-semibold">Where state law sets nothing, or was not checked</h2>
+        <h2 className="mt-14 text-xl font-medium">Where state law sets nothing, or was not checked</h2>
         <ul className="mt-3 divide-y divide-line border-y border-line">
           {PLANS.map((plan) => {
             const rule = PLAN_RULES[plan];
             return (
-              <li key={plan} className="grid gap-x-4 gap-y-0.5 py-3 md:grid-cols-[140px_1fr]">
-                <h3 className="font-semibold">{plan}</h3>
+              <li key={plan} className="grid gap-x-4 gap-y-0.5 py-3 md:grid-cols-[150px_1fr]">
+                <h3 className="font-medium">{plan}</h3>
                 <div>
                   <p>{rule.windowNote}</p>
                   {rule.unverified.map((text) => <p key={text} className="text-soft">{text}</p>)}

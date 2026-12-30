@@ -2,6 +2,7 @@
 
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
+import ConfirmButton from '@/components/ConfirmButton';
 import Header from '@/components/Header';
 import Picker from '@/components/Picker';
 import StateSelect from '@/components/StateSelect';
@@ -24,7 +25,7 @@ const DETAILS: { key: Exclude<keyof Pharmacy, 'state' | 'name'>; label: string; 
   { key: 'address', label: 'Address' },
 ];
 
-const INPUT = 'mt-1 h-10 w-full rounded-md border border-line bg-white px-3';
+const INPUT = 'mt-1 h-9 w-full rounded-lg border border-line bg-white px-3';
 
 async function readFile(file: File): Promise<Table | null> {
   if (!/\.xlsx$/i.test(file.name)) return readTable(await file.text());
@@ -43,6 +44,7 @@ export default function ImportPage() {
   const [pharmacy, setPharmacy] = useState<Pharmacy>(EMPTY);
   const [error, setError] = useState('');
   const [over, setOver] = useState(false);
+  const [added, setAdded] = useState(false);
 
   const missing = missingColumns(columns);
   // A column called "Total paid" usually has the copay in it already, and adding it twice would hide a loss
@@ -97,6 +99,7 @@ export default function ImportPage() {
   function save(event: FormEvent) {
     event.preventDefault();
     if (!merged || !file) return;
+    setAdded(true);
     importOwn(pharmacy, merged, file.madeUp);
     router.push('/');
   }
@@ -106,18 +109,20 @@ export default function ImportPage() {
     return column === undefined ? '' : (file?.table.rows.find(({ cells }) => cells[column])?.cells[column] ?? '');
   };
 
+  if (added) return <Header />; // on the way to the claims
+
   return (
     <>
       <Header />
       <main className="mx-auto max-w-3xl px-4 pt-8 pb-16 sm:px-8 sm:pt-12">
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Add claims</h1>
+        <h1 className="text-3xl font-medium tracking-tight">Add claims</h1>
         <p className="mt-2 text-lg text-soft">Export paid claims from your pharmacy software. The file stays in this browser.</p>
 
         <label
           onDragOver={(event) => { event.preventDefault(); setOver(true); }}
           onDragLeave={() => setOver(false)}
           onDrop={(event) => { event.preventDefault(); setOver(false); void choose(event.dataTransfer.files[0]); }}
-          className={`mt-6 block cursor-pointer rounded-md border border-dashed px-6 py-12 text-center has-focus-visible:outline-2 ${over ? 'border-ink bg-hover' : 'border-past hover:border-ink'}`}
+          className={`mt-6 block cursor-pointer rounded-xl border border-dashed px-6 text-center has-focus-visible:outline-2 ${file ? 'py-4' : 'py-16'} ${over ? 'border-ink bg-hover' : 'border-past hover:border-ink'}`}
         >
           <input type="file" accept=".csv,.txt,.xlsx" className="sr-only" onChange={(event) => { void choose(event.target.files?.[0]); event.target.value = ''; }} />
           {file ? <>{file.name}, <span className="underline underline-offset-3">change</span></> : <>Drop a CSV or Excel file, or <span className="underline underline-offset-3">choose one</span></>}
@@ -223,13 +228,11 @@ export default function ImportPage() {
         {own && !file && (
           <Section title={own.madeUp ? 'Practice claims in this browser' : 'Your claims in this browser'}>
             <p>{count(own.claims.length, 'claim')} and {count(own.appeals.length, 'appeal')} for {own.pharmacy.name}.</p>
-            <button
-              type="button"
-              onClick={() => { if (window.confirm(`Delete ${count(own.claims.length, 'claim')} and ${count(own.appeals.length, 'appeal')} from this browser? This cannot be undone.`)) deleteOwn(); }}
-              className="btn mt-3 text-urgent"
-            >
-              Delete
-            </button>
+            <div className="mt-3">
+              <ConfirmButton title={`Delete ${count(own.claims.length, 'claim')}?`} onConfirm={deleteOwn}>
+                {own.appeals.length > 0 && `${count(own.appeals.length, 'appeal')} will go too. `}This cannot be undone.
+              </ConfirmButton>
+            </div>
           </Section>
         )}
       </main>
@@ -238,7 +241,7 @@ export default function ImportPage() {
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="mt-10"><h2 className="mb-4 text-xl font-semibold">{title}</h2>{children}</section>;
+  return <section className="mt-10"><h2 className="mb-4 text-xl font-medium">{title}</h2>{children}</section>;
 }
 
 interface PlanChoicesProps {

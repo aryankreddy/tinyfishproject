@@ -16,6 +16,7 @@ export interface DocumentFile {
   bytes: Uint8Array<ArrayBuffer>;
   name: string;
   type: string;
+  cover?: boolean; // the first page is a fax cover sheet
 }
 
 export interface Packet {
@@ -357,7 +358,7 @@ export async function appealFile(packet: Packet): Promise<DocumentFile> {
   if (packet.claims.length === 0) throw new Error('An appeal needs at least one claim');
   return packet.plan === 'OptumRx'
     ? { bytes: await optumSheet(packet), name: fileName(packet.plan, 'appeal', packet.day, 'xlsx'), type: XLSX }
-    : { bytes: await appealLetter(packet), name: fileName(packet.plan, 'appeal', packet.day, 'pdf'), type: PDF };
+    : { bytes: await appealLetter(packet), name: fileName(packet.plan, 'appeal', packet.day, 'pdf'), type: PDF, cover: PLAN_RULES[packet.plan].channel === 'fax' };
 }
 
 /** Asks for the money when a plan missed the state's time limit to answer. Only for states whose law says a late answer is a win. */

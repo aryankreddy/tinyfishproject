@@ -109,16 +109,11 @@ export const PLAN_RULES: Record<Plan, PlanRule> = {
   },
 };
 
-/** What Tennessee's audits counted. Read in each report's "Observations" section. */
+/** How often Tennessee overturned a plan's refusal, from its audits. Read in each report's "Observations" section. */
 export interface TrackRecord {
   year: number;
-  appeals: number;
-  refused: number;
   reviewed: number;
   overturned: number;
-  /** Price appeals on the same prescription in later months, and how many went back below the price just won. */
-  repeat?: { appeals: number; reset: number };
-  medianGain: number;
   url: string;
 }
 
@@ -126,15 +121,15 @@ const TN_REPORTS = 'https://www.tn.gov/content/dam/tn/commerce/documents/insuran
 
 export const TENNESSEE_RECORD: Partial<Record<Plan, TrackRecord>> = {
   'Express Scripts': {
-    year: 2023, appeals: 8714, refused: 7266, reviewed: 245, overturned: 209, repeat: { appeals: 480, reset: 355 }, medianGain: 21.36,
+    year: 2023, reviewed: 245, overturned: 209,
     url: `${TN_REPORTS}/companyexam/ExpressScriptsAdminLLC%20-EXAM04102025.pdf`,
   },
   'OptumRx': {
-    year: 2024, appeals: 17405, refused: 8793, reviewed: 154, overturned: 56, medianGain: 12.64,
+    year: 2024, reviewed: 154, overturned: 56,
     url: `${TN_REPORTS}/pbm/pbm-audit-actions/OptumAuditReport_20260220.pdf`,
   },
   'CVS Caremark': {
-    year: 2024, appeals: 11402, refused: 1710, reviewed: 259, overturned: 54, repeat: { appeals: 135, reset: 86 }, medianGain: 14.45,
+    year: 2024, reviewed: 259, overturned: 54,
     url: `${TN_REPORTS}/pbm/pbm-audit-actions/CaremarkReportAuditPackage_20260212.pdf`,
   },
 };
